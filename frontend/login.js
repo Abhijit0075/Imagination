@@ -66,7 +66,7 @@ document.querySelectorAll("input").forEach((inp) => {
         if (res.ok) {
             const data = await res.json();
             if (data.user && data.user.status === 'approved') {
-                window.location.href = 'Dashboard.html';
+                window.location.href = '/dashboard';
             }
         }
     } catch (_) {}
@@ -113,7 +113,7 @@ loginForm.addEventListener("submit", async (event) => {
         showMessage("Login successful! Redirecting to workspace...", false);
 
         setTimeout(() => {
-            window.location.href = "Dashboard.html";
+            window.location.href = "/dashboard";
         }, 250);
 
     } catch (err) {

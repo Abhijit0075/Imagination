@@ -7,7 +7,7 @@ authReady.then(async (currentUser) => {
 
     /* Only teachers/admins can access this page */
     if (currentUser.role !== "admin") {
-        window.location.href = "Dashboard.html";
+        window.location.href = "/dashboard";
         return;
     }
 

@@ -48,7 +48,7 @@ async function authFetch(url, options = {}) {
     // Auto handle 401 Unauthorized
     if (res.status === 401) {
         clearSession();
-        window.location.href = 'LogIn.html';
+        window.location.href = '/login';
         throw new Error('Session expired. Please log in again.');
     }
 
@@ -58,7 +58,7 @@ async function authFetch(url, options = {}) {
 // Sign out helper
 function logout() {
     clearSession();
-    window.location.href = 'LogIn.html';
+    window.location.href = '/login';
 }
 
 // Full page blocker message for pending/rejected/error states
@@ -109,7 +109,7 @@ const authReady = new Promise(async (resolve) => {
 
     if (!token) {
         // Not logged in -> send to Login
-        window.location.href = 'LogIn.html';
+        window.location.href = '/login';
         return;
     }
 
@@ -120,7 +120,7 @@ const authReady = new Promise(async (resolve) => {
 
         if (!res.ok) {
             clearSession();
-            window.location.href = 'LogIn.html';
+            window.location.href = '/login';
             return;
         }
 
@@ -129,7 +129,7 @@ const authReady = new Promise(async (resolve) => {
 
         if (!user) {
             clearSession();
-            window.location.href = 'LogIn.html';
+            window.location.href = '/login';
             return;
         }
 
