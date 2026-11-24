@@ -514,6 +514,53 @@ app.delete('/api/admin/questions/:id', authenticateToken, requireAdmin, async (r
     }
 });
 
+// ============================================================
+// "Do You Know?" Facts Routes
+// ============================================================
+
+// GET all facts – PUBLIC (no auth required, visible on landing page)
+app.get('/api/facts', async (req, res) => {
+    try {
+        const facts = await db.getAllFacts();
+        res.json({ facts });
+    } catch (err) {
+        console.error('Error getting facts:', err);
+        res.status(500).json({ error: 'Failed to load facts.' });
+    }
+});
+
+// POST new fact – admin only
+app.post('/api/facts', authenticateToken, requireAdmin, async (req, res) => {
+    const { title, body, imageUrl } = req.body;
+    if (!body || !body.trim()) {
+        return res.status(400).json({ error: 'Fact body is required.' });
+    }
+    try {
+        const newFact = await db.createFact({
+            title,
+            body,
+            imageUrl,
+            postedBy: req.user.email
+        });
+        res.status(201).json({ message: 'Fact posted successfully.', fact: newFact });
+    } catch (err) {
+        console.error('Error posting fact:', err);
+        res.status(500).json({ error: 'Failed to post fact.' });
+    }
+});
+
+// DELETE fact – admin only
+app.delete('/api/facts/:id', authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        const deleted = await db.deleteFact(req.params.id);
+        if (!deleted) return res.status(404).json({ error: 'Fact not found.' });
+        res.json({ message: 'Fact deleted successfully.' });
+    } catch (err) {
+        console.error('Error deleting fact:', err);
+        res.status(500).json({ error: 'Failed to delete fact.' });
+    }
+});
+
 // Standalone local execution
 if (require.main === module) {
     app.listen(PORT, () => {

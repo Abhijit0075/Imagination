@@ -105,6 +105,7 @@ class Database {
             announcements: [],
             lectures: [],
             questions: [],
+            facts: [],
             subscriptionRequests: []
         };
 
@@ -228,6 +229,7 @@ class Database {
             await cachedDb.collection('announcements').createIndex({ createdAt: -1 });
             await cachedDb.collection('lectures').createIndex({ userId: 1 });
             await cachedDb.collection('questions').createIndex({ chapterId: 1 });
+            await cachedDb.collection('facts').createIndex({ createdAt: -1 });
         } catch (_) {}
 
         // Seed initial admin and starter questions in MongoDB if not exists
@@ -509,10 +511,61 @@ class Database {
     }
 
     // ========================================================
-    // Lecture Planner Operations
+    // "Do You Know?" Facts Operations
     // ========================================================
 
-    async getUserLectures(userId) {
+    async getAllFacts() {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const docs = await db.collection('facts').find({}).sort({ createdAt: -1 }).toArray();
+            return docs.map(({ _id, ...safe }) => safe);
+        }
+        if (!this.localData.facts) this.localData.facts = [];
+        return [...this.localData.facts].sort(
+            (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+        );
+    }
+
+    async createFact({ title, body, imageUrl, postedBy }) {
+        const newFact = {
+            id: crypto.randomUUID(),
+            title: title ? title.trim() : '',
+            body: body.trim(),
+            imageUrl: imageUrl ? imageUrl.trim() : null,
+            postedBy: postedBy || 'Teacher / Admin',
+            createdAt: new Date().toISOString()
+        };
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            await db.collection('facts').insertOne({ ...newFact });
+        } else {
+            if (!this.localData.facts) this.localData.facts = [];
+            this.localData.facts.push(newFact);
+            this.saveLocal();
+        }
+
+        return newFact;
+    }
+
+    async deleteFact(id) {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const res = await db.collection('facts').deleteOne({ id });
+            return res.deletedCount > 0;
+        }
+
+        if (!this.localData.facts) this.localData.facts = [];
+        const idx = this.localData.facts.findIndex(f => f.id === id);
+        if (idx === -1) return false;
+        this.localData.facts.splice(idx, 1);
+        this.saveLocal();
+        return true;
+    }
+
+    // ========================================================
+    // Lecture Planner Operations
+    // ========================================================    async getUserLectures(userId) {
         if (this.useMongo) {
             const db = await this.getMongo();
             const docs = await db.collection('lectures').find({ userId }).sort({ date: 1, time: 1 }).toArray();

@@ -151,6 +151,44 @@
         </div>
     </header>
 
+    <!-- =====================================================
+         DO YOU KNOW? SECTION
+    ====================================================== -->
+    <section class="dyk-section" id="dyk-section">
+
+        <!-- Section header -->
+        <div class="dyk-header">
+            <div class="dyk-badge">✨ Did You Know?</div>
+            <h2 class="dyk-title">Mathematical Wonders</h2>
+            <p class="dyk-subtitle">Fascinating facts from the world of mathematics — curated by your teacher.</p>
+        </div>
+
+        <!-- Decorative floating symbols -->
+        <div class="dyk-floats" aria-hidden="true">
+            <span>∑</span><span>π</span><span>∞</span><span>√</span><span>∫</span><span>Δ</span><span>θ</span><span>φ</span>
+        </div>
+
+        <!-- Cards grid — filled by JS -->
+        <div class="dyk-grid" id="dykGrid">
+            <!-- Loading skeleton -->
+            <div class="dyk-skeleton"></div>
+            <div class="dyk-skeleton"></div>
+            <div class="dyk-skeleton"></div>
+        </div>
+
+        <!-- Empty state (hidden by default) -->
+        <div class="dyk-empty" id="dykEmpty" style="display:none;">
+            <div class="dyk-empty-icon">🔭</div>
+            <p>Mathematical wonders coming soon.<br>Check back later!</p>
+        </div>
+
+        <!-- Scroll-to-top button -->
+        <div style="text-align:center; margin-top:48px;">
+            <a href="#" class="dyk-top-btn">↑ Back to Top</a>
+        </div>
+
+    </section>
+
     <!-- DASHBOARD MENU JAVASCRIPT -->
     <script>
         const dashboardMenuBtn = document.getElementById("dashboardMenuBtn");
