@@ -756,7 +756,263 @@ body.dashboard-menu-open {
     padding: 23px 20px;
     border-top: 1px solid #E8EEF8;
     background: var(--white);
-    color: var(--muted);
+    color: var(--text-gray);
     font-size: 12px;
     text-align: center;
+}
+
+
+/* =========================
+   9. "DO YOU KNOW?" SECTION
+========================= */
+
+.dyk-section {
+    position: relative;
+    padding: 80px 7% 60px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 30%, #EFF6FF 100%);
+    overflow: hidden;
+}
+
+/* Section header */
+.dyk-header {
+    text-align: center;
+    margin-bottom: 54px;
+    position: relative;
+    z-index: 2;
+}
+
+.dyk-badge {
+    display: inline-block;
+    padding: 7px 20px;
+    background: linear-gradient(135deg, #DBEAFE, #EDE9FE);
+    color: #1D4ED8;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    border-radius: 50px;
+    margin-bottom: 18px;
+    box-shadow: 0 3px 12px rgba(37, 99, 235, 0.12);
+}
+
+.dyk-title {
+    font-size: clamp(30px, 4vw, 48px);
+    font-weight: 800;
+    letter-spacing: -1px;
+    color: #172033;
+    margin-bottom: 12px;
+    background: linear-gradient(110deg, #2563EB, #7C3AED);
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.dyk-subtitle {
+    color: #64748B;
+    font-size: 16px;
+    line-height: 1.7;
+    max-width: 540px;
+    margin: 0 auto;
+}
+
+/* Floating math symbols background */
+.dyk-floats {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.dyk-floats span {
+    position: absolute;
+    font-size: 48px;
+    font-weight: 700;
+    color: #2563EB;
+    opacity: 0.04;
+    animation: dykFloat 18s ease-in-out infinite;
+}
+
+.dyk-floats span:nth-child(1) { top: 8%; left: 5%; animation-delay: 0s; font-size: 55px; }
+.dyk-floats span:nth-child(2) { top: 15%; right: 8%; animation-delay: 2s; font-size: 42px; }
+.dyk-floats span:nth-child(3) { top: 40%; left: 12%; animation-delay: 4s; font-size: 60px; }
+.dyk-floats span:nth-child(4) { top: 55%; right: 15%; animation-delay: 1s; font-size: 38px; }
+.dyk-floats span:nth-child(5) { top: 70%; left: 20%; animation-delay: 3s; font-size: 50px; }
+.dyk-floats span:nth-child(6) { top: 25%; left: 55%; animation-delay: 5s; font-size: 44px; }
+.dyk-floats span:nth-child(7) { top: 80%; right: 25%; animation-delay: 2.5s; font-size: 52px; }
+.dyk-floats span:nth-child(8) { top: 50%; left: 75%; animation-delay: 4.5s; font-size: 46px; }
+
+@keyframes dykFloat {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    25%      { transform: translateY(-18px) rotate(5deg); }
+    50%      { transform: translateY(8px) rotate(-4deg); }
+    75%      { transform: translateY(-12px) rotate(3deg); }
+}
+
+/* Cards grid */
+.dyk-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 28px;
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+/* Individual card */
+.dyk-card {
+    background: var(--card-bg, #EFF6FF);
+    border: 1px solid var(--card-border, #BFDBFE);
+    border-radius: 20px;
+    padding: 30px 26px 24px;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.35s ease, box-shadow 0.35s ease;
+    animation: dykFadeUp 0.6s ease-out both;
+}
+
+.dyk-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 18px 45px rgba(37, 99, 235, 0.12);
+}
+
+/* Decorative corner accent */
+.dyk-card::before {
+    content: '';
+    position: absolute;
+    top: -30px;
+    right: -30px;
+    width: 90px;
+    height: 90px;
+    background: var(--card-accent, #2563EB);
+    opacity: 0.07;
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.dyk-card-symbol {
+    font-size: 36px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    opacity: 0.3;
+}
+
+.dyk-card-img {
+    margin-bottom: 16px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.dyk-card-img img {
+    display: block;
+    width: 100%;
+    height: 180px;
+    object-fit: cover;
+    transition: transform 0.4s ease;
+}
+
+.dyk-card:hover .dyk-card-img img {
+    transform: scale(1.04);
+}
+
+.dyk-card-title {
+    font-size: 18px;
+    font-weight: 800;
+    color: #172033;
+    margin-bottom: 10px;
+    letter-spacing: -0.3px;
+}
+
+.dyk-card-body {
+    color: #475569;
+    font-size: 14.5px;
+    line-height: 1.75;
+    margin-bottom: 16px;
+}
+
+.dyk-card-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.dyk-card-tag {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 50px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+@keyframes dykFadeUp {
+    from { opacity: 0; transform: translateY(28px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Loading skeleton */
+.dyk-skeleton {
+    height: 240px;
+    border-radius: 20px;
+    background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 37%, #E2E8F0 63%);
+    background-size: 400% 100%;
+    animation: shimmer 1.5s ease infinite;
+}
+
+@keyframes shimmer {
+    0%   { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+/* Empty state */
+.dyk-empty {
+    text-align: center;
+    padding: 60px 20px;
+    position: relative;
+    z-index: 2;
+}
+
+.dyk-empty-icon {
+    font-size: 54px;
+    margin-bottom: 16px;
+}
+
+.dyk-empty p {
+    color: #94A3B8;
+    font-size: 15px;
+    line-height: 1.8;
+}
+
+/* Back to top button */
+.dyk-top-btn {
+    display: inline-block;
+    padding: 12px 28px;
+    background: white;
+    color: var(--primary);
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: 50px;
+    border: 1px solid #DBEAFE;
+    text-decoration: none;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.08);
+    transition: transform 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
+}
+
+.dyk-top-btn:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 22px rgba(37, 99, 235, 0.15);
+    background: #EFF6FF;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .dyk-section { padding: 60px 5% 50px; }
+    .dyk-grid { grid-template-columns: 1fr; gap: 20px; }
+    .dyk-card { padding: 24px 20px 20px; }
+    .dyk-floats span { font-size: 32px !important; }
+}
+
+@media (max-width: 400px) {
+    .dyk-title { font-size: 26px; }
+    .dyk-subtitle { font-size: 14px; }
 }

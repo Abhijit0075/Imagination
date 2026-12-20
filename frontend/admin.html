@@ -27,6 +27,7 @@
             <a href="/" class="nav-link" style="color:#64748B; text-decoration:none; font-size:13px; font-weight:600;">⌂ Home</a>
             <a href="Dashboard.html" class="nav-link" style="color:#64748B; text-decoration:none; font-size:13px; font-weight:600;">📊 Student Dashboard</a>
             <a href="Practice.html" class="nav-link" style="color:#64748B; text-decoration:none; font-size:13px; font-weight:600;">🧠 Practice Arena</a>
+            <a href="tests.html" class="nav-link" style="color:#64748B; text-decoration:none; font-size:13px; font-weight:600;">📝 Mock Tests</a>
             <a href="Syllabus.html" class="nav-link" style="color:#64748B; text-decoration:none; font-size:13px; font-weight:600;">📚 Syllabus</a>
             <span style="background:#7C3AED; color:white; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:700;">⚙️ ADMIN MODE</span>
         </div>
@@ -71,6 +72,12 @@
             </button>
             <button class="tab-btn" data-tab="questions">
                 <span class="tab-icon">✏️</span> JEE Question Bank
+            </button>
+            <button class="tab-btn" data-tab="tests">
+                <span class="tab-icon">📝</span> JEE Main Mock Tests
+            </button>
+            <button class="tab-btn" data-tab="facts">
+                <span class="tab-icon">🔭</span> Do You Know? Facts
             </button>
         </div>
 
@@ -232,6 +239,255 @@
 
                 <div id="adminQuestionList">
                     <div class="loading-state">Loading questions from database…</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================ JEE MAIN MOCK TESTS TAB ================ -->
+        <section class="tab-content" id="tab-tests">
+
+            <!-- Create / Edit Test Form -->
+            <div class="announcement-form-card" id="testFormCard">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
+                    <h2 id="testFormHeading">📝 Create 3-Hour JEE Main Mock Test</h2>
+                    <button type="button" id="btnCancelTestEdit" class="tm-btn tm-btn-outline" style="display:none;">Cancel Edit</button>
+                </div>
+                <p class="form-subtitle">Exact JEE Main pattern: 3 sections (Physics, Chemistry, Maths) &bull; 25 questions each (Q1–Q20 Single Choice MCQ, Q21–Q25 Numerical) &bull; 4 marks each (300 marks total). Student results automatically unlock <strong>72 hours after the test window closes</strong>; teachers see marks immediately.</p>
+
+                <form id="createTestForm" style="display:flex; flex-direction:column; gap:14px;">
+                    <input type="hidden" id="editTestId" value="">
+                    <div class="tm-grid-2">
+                        <div>
+                            <label for="testTitleInput" class="tm-label">Test Title *</label>
+                            <input id="testTitleInput" type="text" class="tm-input" placeholder="e.g. JEE Main Full Mock Test #1" required>
+                        </div>
+                        <div>
+                            <label for="testStatusSelect" class="tm-label">Visibility Status</label>
+                            <select id="testStatusSelect" class="tm-input">
+                                <option value="draft">Draft (Hidden while adding questions)</option>
+                                <option value="published">Published (Visible to enrolled students)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="testDescInput" class="tm-label">Description / Instructions (optional)</label>
+                        <textarea id="testDescInput" rows="2" class="tm-input" placeholder="Full syllabus PCM mock test. Attempt carefully within the scheduled time window."></textarea>
+                    </div>
+
+                    <div class="tm-grid-3">
+                        <div>
+                            <label for="testStartInput" class="tm-label">Window Start Time (Fixed) *</label>
+                            <input id="testStartInput" type="datetime-local" class="tm-input" required>
+                        </div>
+                        <div>
+                            <label for="testEndInput" class="tm-label">Window End Time (Fixed) *</label>
+                            <input id="testEndInput" type="datetime-local" class="tm-input" required>
+                        </div>
+                        <div>
+                            <label for="testDurationInput" class="tm-label">Duration (Minutes)</label>
+                            <input id="testDurationInput" type="number" min="10" max="360" value="180" class="tm-input" required>
+                        </div>
+                    </div>
+
+                    <div class="tm-grid-3">
+                        <div>
+                            <label for="testMarksInput" class="tm-label">Marks / Correct Q</label>
+                            <input id="testMarksInput" type="number" min="1" max="10" value="4" class="tm-input" required>
+                        </div>
+                        <div>
+                            <label for="testNegMcqInput" class="tm-label">Negative Marks (MCQ)</label>
+                            <input id="testNegMcqInput" type="number" min="0" max="5" step="0.5" value="1" class="tm-input" required>
+                        </div>
+                        <div>
+                            <label for="testNegNumInput" class="tm-label">Negative Marks (Numerical)</label>
+                            <input id="testNegNumInput" type="number" min="0" max="5" step="0.5" value="0" class="tm-input" required>
+                        </div>
+                    </div>
+
+                    <div id="testReleasePreview" class="tm-release-preview">
+                        🔒 Student result unlock time (automatically 72 hours after window end): <strong>Pick an end time above</strong>
+                    </div>
+
+                    <button type="submit" class="primary-btn" id="btnSaveTest">➕ Create Mock Test</button>
+                    <p id="testFormFeedback" style="font-size:13px; font-weight:600; min-height:18px; margin:0;"></p>
+                </form>
+            </div>
+
+            <!-- Scheduled Tests List -->
+            <div class="existing-announcements" id="testsListWrapper">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                    <h3>Scheduled Mock Tests</h3>
+                    <button type="button" id="btnRefreshTests" class="tm-btn tm-btn-outline">🔄 Refresh</button>
+                </div>
+                <div id="adminTestList">
+                    <div class="loading-state">Loading mock tests…</div>
+                </div>
+            </div>
+
+            <!-- Question Builder Drawer (shown when teacher clicks "Edit Questions") -->
+            <div class="announcement-form-card tm-subpanel" id="testBuilderPanel" style="display:none; margin-top:26px; border:2px solid #BFDBFE;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                    <div>
+                        <span style="font-size:11px; font-weight:800; color:#2563EB; letter-spacing:1px;">QUESTION BUILDER (75 Qs PCM)</span>
+                        <h2 id="builderTestTitle" style="margin:2px 0 0;">Test Name</h2>
+                    </div>
+                    <button type="button" id="btnCloseBuilder" class="tm-btn tm-btn-outline">✕ Close Builder</button>
+                </div>
+
+                <!-- Section Switcher -->
+                <div class="tm-sec-tabs" id="builderSectionTabs">
+                    <button type="button" class="tm-sec-tab active" data-sec="physics">Physics (<span id="bCount-physics">0</span>/25)</button>
+                    <button type="button" class="tm-sec-tab" data-sec="chemistry">Chemistry (<span id="bCount-chemistry">0</span>/25)</button>
+                    <button type="button" class="tm-sec-tab" data-sec="maths">Mathematics (<span id="bCount-maths">0</span>/25)</button>
+                </div>
+
+                <!-- Add/Update Single Question Form -->
+                <form id="testQuestionForm" style="display:flex; flex-direction:column; gap:12px; background:#F8FAFC; padding:16px; border-radius:12px; border:1px solid var(--border); margin-bottom:18px;">
+                    <div class="tm-grid-2">
+                        <div>
+                            <label for="tqNumber" class="tm-label">Question Number (1–20 MCQ, 21–25 Numerical)</label>
+                            <select id="tqNumber" class="tm-input" required></select>
+                        </div>
+                        <div style="display:flex; align-items:flex-end;">
+                            <div id="tqTypeNotice" class="tm-type-pill">Section A • Single Choice MCQ (+4 / -1)</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="tqText" class="tm-label">Question Text (Supports LaTeX e.g. <code>$\int_0^1 x^2 dx$</code>) *</label>
+                        <textarea id="tqText" rows="3" class="tm-input" placeholder="Enter question statement..." required></textarea>
+                    </div>
+
+                    <div>
+                        <label for="tqImage" class="tm-label">Diagram / Image URL (optional)</label>
+                        <input id="tqImage" type="url" class="tm-input" placeholder="https://example.com/diagram.png">
+                    </div>
+
+                    <div id="tqDynamicAnswer"></div>
+
+                    <div>
+                        <label for="tqExplanation" class="tm-label">Solution / Explanation (Shown to students after 72h)</label>
+                        <textarea id="tqExplanation" rows="2" class="tm-input" placeholder="Step-by-step solution..."></textarea>
+                    </div>
+
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button type="submit" class="primary-btn" id="btnSaveTestQuestion" style="margin-top:0;">💾 Save Question</button>
+                        <button type="button" id="btnResetTestQForm" class="tm-btn tm-btn-outline">Clear Form</button>
+                    </div>
+                    <p id="tqFeedback" style="font-size:13px; font-weight:600; min-height:16px; margin:0;"></p>
+                </form>
+
+                <!-- Bulk JSON Import -->
+                <details class="tm-bulk-box">
+                    <summary>⚡ Bulk Import Questions via JSON (Fastest for 25 or 75 Questions)</summary>
+                    <div style="margin-top:12px; display:flex; flex-direction:column; gap:10px;">
+                        <p style="font-size:12.5px; color:#475569; line-height:1.6;">
+                            Paste a JSON array for the active section (<code>[{ "number": 1, "questionText": "...", "options": [{"id":"A","text":"..."},...], "correctAnswer": "A", "explanation": "..." }]</code>)
+                            OR an object for all 3 sections: <code>{ "physics": [...], "chemistry": [...], "maths": [...] }</code>.
+                        </p>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" id="btnCopyJsonTemplate" class="tm-btn tm-btn-outline">📋 Load Sample Template</button>
+                            <button type="button" id="btnRunBulkImport" class="tm-btn tm-btn-purple">⬆️ Import JSON Now</button>
+                        </div>
+                        <textarea id="bulkImportJson" rows="7" class="tm-input" style="font-family:monospace; font-size:12px;" placeholder="Paste JSON here..."></textarea>
+                        <p id="bulkImportFeedback" style="font-size:12.5px; font-weight:600; min-height:16px; margin:0;"></p>
+                    </div>
+                </details>
+
+                <!-- Existing questions in active section -->
+                <div style="margin-top:18px;">
+                    <h4 id="builderListHeading" style="margin-bottom:10px;">Physics Questions</h4>
+                    <div id="builderQuestionsList"></div>
+                </div>
+            </div>
+
+            <!-- Live Student Results & Marks Panel (Immediate Teacher Access) -->
+            <div class="announcement-form-card tm-subpanel" id="testResultsPanel" style="display:none; margin-top:26px; border:2px solid #A7F3D0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                    <div>
+                        <span style="font-size:11px; font-weight:800; color:#059669; letter-spacing:1px;">IMMEDIATE TEACHER RESULTS</span>
+                        <h2 id="resultsTestTitle" style="margin:2px 0 0;">Test Results</h2>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" id="btnExportResultsCsv" class="tm-btn tm-btn-green">⬇ Export CSV</button>
+                        <button type="button" id="btnCloseResults" class="tm-btn tm-btn-outline">✕ Close Results</button>
+                    </div>
+                </div>
+
+                <div id="resultsSummaryStats" class="tm-stats-row"></div>
+                <div class="tm-table-scroll">
+                    <table class="tm-results-table" id="resultsTable">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Student</th>
+                                <th>Status</th>
+                                <th>Physics</th>
+                                <th>Chemistry</th>
+                                <th>Maths</th>
+                                <th>Total</th>
+                                <th>%</th>
+                                <th>C / W / L</th>
+                                <th>Time</th>
+                                <th>Sheet</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resultsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Student Response Sheet Modal (Admin Inspector) -->
+            <div id="adminSheetModal" class="tm-modal-backdrop" style="display:none;">
+                <div class="tm-modal-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid var(--border);">
+                        <div>
+                            <h3 id="sheetModalTitle" style="margin:0;">Student Response Sheet</h3>
+                            <small id="sheetModalMeta" style="color:#64748B;"></small>
+                        </div>
+                        <button type="button" id="btnCloseSheetModal" class="tm-btn tm-btn-outline">✕ Close</button>
+                    </div>
+                    <div id="sheetModalBody" style="padding:18px 20px; overflow-y:auto; max-height:74vh;"></div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ================ DO YOU KNOW? FACTS TAB ================ -->
+        <section class="tab-content" id="tab-facts">
+
+            <!-- Post new fact -->
+            <div class="announcement-form-card">
+                <h2>🔭 Post a "Did You Know?" Fact</h2>
+                <p class="form-subtitle">Share fascinating mathematical facts, theorems, or curiosities with your students. These appear on the landing page for everyone to see. You can optionally add an image URL.</p>
+
+                <form id="factForm" style="display:flex; flex-direction:column; gap:14px;">
+                    <div>
+                        <label for="factTitle" style="font-size:13px; font-weight:650; display:block; margin-bottom:6px;">Title (optional)</label>
+                        <input id="factTitle" type="text" placeholder="e.g. Euler's Identity — The Most Beautiful Equation" style="width:100%; padding:12px; border:1px solid var(--border); border-radius:9px; font-size:14px;">
+                    </div>
+
+                    <div>
+                        <label for="factBody" style="font-size:13px; font-weight:650; display:block; margin-bottom:6px;">Fact / Description *</label>
+                        <textarea id="factBody" rows="4" placeholder="e.g. e^(iπ) + 1 = 0 — This single equation unites five of the most important numbers in mathematics: 0, 1, e, i, and π. It was discovered by Leonhard Euler in the 18th century." required style="width:100%; padding:12px; border:1px solid var(--border); border-radius:9px; font-size:14px;"></textarea>
+                    </div>
+
+                    <div>
+                        <label for="factImageUrl" style="font-size:13px; font-weight:650; display:block; margin-bottom:6px;">Image URL (optional — paste any direct image link)</label>
+                        <input id="factImageUrl" type="url" placeholder="https://example.com/image.jpg" style="width:100%; padding:12px; border:1px solid var(--border); border-radius:9px; font-size:14px;">
+                    </div>
+
+                    <button type="submit" class="primary-btn">✨ Publish Fact to Landing Page</button>
+                    <p id="factFeedback" style="font-size:13px; font-weight:600; min-height:18px; margin:4px 0 0;"></p>
+                </form>
+            </div>
+
+            <!-- Existing facts -->
+            <div class="existing-announcements">
+                <h3>Published Facts (Visible on Landing Page)</h3>
+                <div id="factList">
+                    <div class="loading-state">Loading facts from database…</div>
                 </div>
             </div>
         </section>

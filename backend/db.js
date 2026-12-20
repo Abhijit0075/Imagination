@@ -106,6 +106,8 @@ class Database {
             lectures: [],
             questions: [],
             facts: [],
+            tests: [],
+            testAttempts: [],
             subscriptionRequests: []
         };
 
@@ -133,6 +135,9 @@ class Database {
                 if (!this.localData.users) this.localData.users = [];
                 if (!this.localData.announcements) this.localData.announcements = [];
                 if (!this.localData.lectures) this.localData.lectures = [];
+                if (!this.localData.facts) this.localData.facts = [];
+                if (!this.localData.tests) this.localData.tests = [];
+                if (!this.localData.testAttempts) this.localData.testAttempts = [];
                 if (!this.localData.questions || this.localData.questions.length === 0) {
                     this.localData.questions = [...STARTER_QUESTIONS];
                     this.saveLocal();
@@ -230,6 +235,8 @@ class Database {
             await cachedDb.collection('lectures').createIndex({ userId: 1 });
             await cachedDb.collection('questions').createIndex({ chapterId: 1 });
             await cachedDb.collection('facts').createIndex({ createdAt: -1 });
+            await cachedDb.collection('tests').createIndex({ startTime: -1 });
+            await cachedDb.collection('testAttempts').createIndex({ testId: 1, userId: 1 }, { unique: true });
         } catch (_) {}
 
         // Seed initial admin and starter questions in MongoDB if not exists
@@ -565,7 +572,9 @@ class Database {
 
     // ========================================================
     // Lecture Planner Operations
-    // ========================================================    async getUserLectures(userId) {
+    // ========================================================
+
+    async getUserLectures(userId) {
         if (this.useMongo) {
             const db = await this.getMongo();
             const docs = await db.collection('lectures').find({ userId }).sort({ date: 1, time: 1 }).toArray();
@@ -773,6 +782,537 @@ class Database {
             correctAnswer: q.correctAnswer,
             explanation: q.explanation || "No explanation provided for this question."
         };
+    }
+
+    // ========================================================
+    // JEE Main 3-Hour Mock Tests Operations (PCM: 25 Qs each)
+    // ========================================================
+
+    computeResultReleaseTime(endTime) {
+        const endMs = new Date(endTime).getTime();
+        if (isNaN(endMs)) return null;
+        return new Date(endMs + 72 * 60 * 60 * 1000).toISOString();
+    }
+
+    normalizeTestSectionQuestions(rawQuestions = []) {
+        // Keep max 25 questions per section, Q1-20 single choice MCQ, Q21-25 numerical
+        const cleaned = [];
+        for (let i = 0; i < Math.min(rawQuestions.length, 25); i++) {
+            const q = rawQuestions[i] || {};
+            const number = Number(q.number) >= 1 && Number(q.number) <= 25 ? Number(q.number) : i + 1;
+            const enforcedType = number <= 20 ? 'single' : 'numerical';
+            const options = enforcedType === 'single'
+                ? ['A', 'B', 'C', 'D'].map(optId => {
+                    const existing = Array.isArray(q.options) ? q.options.find(o => String(o.id).toUpperCase() === optId) : null;
+                    return { id: optId, text: existing ? String(existing.text || '').trim() : '' };
+                })
+                : [];
+
+            cleaned.push({
+                id: q.id || crypto.randomUUID(),
+                number,
+                type: enforcedType,
+                questionText: String(q.questionText || '').trim(),
+                imageUrl: q.imageUrl ? String(q.imageUrl).trim() : null,
+                options,
+                correctAnswer: enforcedType === 'single'
+                    ? String(q.correctAnswer || 'A').trim().toUpperCase()
+                    : String(q.correctAnswer ?? '').trim(),
+                explanation: String(q.explanation || '').trim()
+            });
+        }
+        cleaned.sort((a, b) => a.number - b.number);
+        return cleaned;
+    }
+
+    gradeAttempt(test, responses = {}) {
+        const sections = ['physics', 'chemistry', 'maths'];
+        const marksPerQ = Number(test.marksPerQuestion ?? 4);
+        const negMcq = Number(test.negativeMcq ?? 1);
+        const negNum = Number(test.negativeNumerical ?? 0);
+
+        let totalMarks = 0;
+        let maxMarks = 0;
+        let totalCorrect = 0;
+        let totalWrong = 0;
+        let totalUnattempted = 0;
+        const sectionSummary = {};
+        const questionBreakdown = {};
+
+        for (const sec of sections) {
+            const qs = (test.sections && Array.isArray(test.sections[sec])) ? test.sections[sec] : [];
+            let secMarks = 0;
+            let secCorrect = 0;
+            let secWrong = 0;
+            let secUnattempted = 0;
+            let mcqCorrect = 0;
+            let mcqWrong = 0;
+            let numCorrect = 0;
+            let numWrong = 0;
+
+            for (const q of qs) {
+                maxMarks += marksPerQ;
+                const resp = responses[q.id];
+                const rawAns = resp && resp.answer !== undefined && resp.answer !== null ? String(resp.answer).trim() : '';
+
+                if (rawAns === '') {
+                    secUnattempted++;
+                    totalUnattempted++;
+                    questionBreakdown[q.id] = {
+                        section: sec,
+                        number: q.number,
+                        type: q.type,
+                        studentAnswer: null,
+                        correctAnswer: q.correctAnswer,
+                        status: 'unattempted',
+                        marksAwarded: 0
+                    };
+                    continue;
+                }
+
+                let isCorrect = false;
+                if (q.type === 'single') {
+                    isCorrect = rawAns.toUpperCase() === String(q.correctAnswer || '').trim().toUpperCase();
+                } else {
+                    const stuNum = parseFloat(rawAns);
+                    const corNum = parseFloat(q.correctAnswer);
+                    if (!isNaN(stuNum) && !isNaN(corNum)) {
+                        isCorrect = Math.abs(stuNum - corNum) < 0.01;
+                    }
+                }
+
+                if (isCorrect) {
+                    secMarks += marksPerQ;
+                    secCorrect++;
+                    totalCorrect++;
+                    if (q.type === 'single') mcqCorrect++; else numCorrect++;
+                    questionBreakdown[q.id] = {
+                        section: sec,
+                        number: q.number,
+                        type: q.type,
+                        studentAnswer: rawAns,
+                        correctAnswer: q.correctAnswer,
+                        status: 'correct',
+                        marksAwarded: marksPerQ
+                    };
+                } else {
+                    const penalty = q.type === 'single' ? negMcq : negNum;
+                    secMarks -= penalty;
+                    secWrong++;
+                    totalWrong++;
+                    if (q.type === 'single') mcqWrong++; else numWrong++;
+                    questionBreakdown[q.id] = {
+                        section: sec,
+                        number: q.number,
+                        type: q.type,
+                        studentAnswer: rawAns,
+                        correctAnswer: q.correctAnswer,
+                        status: 'wrong',
+                        marksAwarded: -penalty
+                    };
+                }
+            }
+
+            totalMarks += secMarks;
+            sectionSummary[sec] = {
+                marks: secMarks,
+                maxMarks: qs.length * marksPerQ,
+                totalQuestions: qs.length,
+                correct: secCorrect,
+                wrong: secWrong,
+                unattempted: secUnattempted,
+                mcqCorrect,
+                mcqWrong,
+                numCorrect,
+                numWrong
+            };
+        }
+
+        const percentage = maxMarks > 0 ? Number(((totalMarks / maxMarks) * 100).toFixed(2)) : 0;
+
+        return {
+            summary: {
+                totalMarks,
+                maxMarks,
+                correct: totalCorrect,
+                wrong: totalWrong,
+                unattempted: totalUnattempted,
+                percentage,
+                sections: sectionSummary
+            },
+            questionBreakdown
+        };
+    }
+
+    async getAllTests(includeDrafts = false) {
+        let tests = [];
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const filter = includeDrafts ? {} : { status: 'published' };
+            const docs = await db.collection('tests').find(filter).sort({ startTime: -1 }).toArray();
+            tests = docs.map(({ _id, ...safe }) => safe);
+        } else {
+            if (!this.localData.tests) this.localData.tests = [];
+            tests = this.localData.tests
+                .filter(t => includeDrafts || t.status === 'published')
+                .sort((a, b) => new Date(b.startTime) - new Date(a.startTime));
+        }
+        return tests;
+    }
+
+    async getTestById(id) {
+        if (!id) return null;
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const doc = await db.collection('tests').findOne({ id });
+            if (!doc) return null;
+            const { _id, ...safe } = doc;
+            return safe;
+        }
+        if (!this.localData.tests) this.localData.tests = [];
+        return this.localData.tests.find(t => t.id === id) || null;
+    }
+
+    async createTest({
+        title,
+        description = '',
+        startTime,
+        endTime,
+        durationMinutes = 180,
+        marksPerQuestion = 4,
+        negativeMcq = 1,
+        negativeNumerical = 0,
+        status = 'draft',
+        createdBy = 'Teacher'
+    }) {
+        const startIso = new Date(startTime).toISOString();
+        const endIso = new Date(endTime).toISOString();
+        const resultReleaseTime = this.computeResultReleaseTime(endIso);
+        const now = new Date().toISOString();
+
+        const newTest = {
+            id: crypto.randomUUID(),
+            title: String(title).trim(),
+            description: String(description || '').trim(),
+            startTime: startIso,
+            endTime: endIso,
+            durationMinutes: Math.max(10, Math.min(360, Number(durationMinutes) || 180)),
+            resultReleaseTime,
+            marksPerQuestion: Number(marksPerQuestion) || 4,
+            negativeMcq: Number(negativeMcq ?? 1),
+            negativeNumerical: Number(negativeNumerical ?? 0),
+            status: status === 'published' ? 'published' : 'draft',
+            sections: {
+                physics: [],
+                chemistry: [],
+                maths: []
+            },
+            createdBy,
+            createdAt: now,
+            updatedAt: now
+        };
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            await db.collection('tests').insertOne({ ...newTest });
+        } else {
+            if (!this.localData.tests) this.localData.tests = [];
+            this.localData.tests.push(newTest);
+            this.saveLocal();
+        }
+        return newTest;
+    }
+
+    async updateTest(id, patch = {}) {
+        const existing = await this.getTestById(id);
+        if (!existing) return null;
+
+        const updates = { updatedAt: new Date().toISOString() };
+        if (patch.title !== undefined) updates.title = String(patch.title).trim();
+        if (patch.description !== undefined) updates.description = String(patch.description).trim();
+        if (patch.startTime !== undefined) updates.startTime = new Date(patch.startTime).toISOString();
+        if (patch.endTime !== undefined) {
+            updates.endTime = new Date(patch.endTime).toISOString();
+            updates.resultReleaseTime = this.computeResultReleaseTime(updates.endTime);
+        }
+        if (patch.durationMinutes !== undefined) {
+            updates.durationMinutes = Math.max(10, Math.min(360, Number(patch.durationMinutes) || 180));
+        }
+        if (patch.marksPerQuestion !== undefined) updates.marksPerQuestion = Number(patch.marksPerQuestion) || 4;
+        if (patch.negativeMcq !== undefined) updates.negativeMcq = Number(patch.negativeMcq);
+        if (patch.negativeNumerical !== undefined) updates.negativeNumerical = Number(patch.negativeNumerical);
+        if (patch.status !== undefined) updates.status = patch.status === 'published' ? 'published' : 'draft';
+        if (patch.sections !== undefined) updates.sections = patch.sections;
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const res = await db.collection('tests').findOneAndUpdate(
+                { id },
+                { $set: updates },
+                { returnDocument: 'after' }
+            );
+            if (!res) return null;
+            const { _id, ...safe } = res;
+            return safe;
+        }
+
+        Object.assign(existing, updates);
+        this.saveLocal();
+        return existing;
+    }
+
+    async deleteTest(id) {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const res = await db.collection('tests').deleteOne({ id });
+            await db.collection('testAttempts').deleteMany({ testId: id });
+            return res.deletedCount > 0;
+        }
+        if (!this.localData.tests) this.localData.tests = [];
+        const idx = this.localData.tests.findIndex(t => t.id === id);
+        if (idx === -1) return false;
+        this.localData.tests.splice(idx, 1);
+        if (this.localData.testAttempts) {
+            this.localData.testAttempts = this.localData.testAttempts.filter(a => a.testId !== id);
+        }
+        this.saveLocal();
+        return true;
+    }
+
+    async upsertTestQuestion(testId, section, qData) {
+        const test = await this.getTestById(testId);
+        if (!test) throw new Error('Test not found.');
+        if (!['physics', 'chemistry', 'maths'].includes(section)) {
+            throw new Error('Invalid section. Must be physics, chemistry, or maths.');
+        }
+
+        const list = (test.sections && Array.isArray(test.sections[section])) ? [...test.sections[section]] : [];
+        const number = Number(qData.number);
+        if (!number || number < 1 || number > 25) {
+            throw new Error('Question number must be between 1 and 25.');
+        }
+        const enforcedType = number <= 20 ? 'single' : 'numerical';
+        const options = enforcedType === 'single'
+            ? ['A', 'B', 'C', 'D'].map(optId => {
+                const match = Array.isArray(qData.options) ? qData.options.find(o => String(o.id).toUpperCase() === optId) : null;
+                return { id: optId, text: match ? String(match.text || '').trim() : '' };
+            })
+            : [];
+
+        const existingIdx = list.findIndex(item => item.number === number || (qData.id && item.id === qData.id));
+        const questionObj = {
+            id: existingIdx !== -1 ? list[existingIdx].id : (qData.id || crypto.randomUUID()),
+            number,
+            type: enforcedType,
+            questionText: String(qData.questionText || '').trim(),
+            imageUrl: qData.imageUrl ? String(qData.imageUrl).trim() : null,
+            options,
+            correctAnswer: enforcedType === 'single'
+                ? String(qData.correctAnswer || 'A').trim().toUpperCase()
+                : String(qData.correctAnswer ?? '').trim(),
+            explanation: String(qData.explanation || '').trim()
+        };
+
+        if (existingIdx !== -1) {
+            list[existingIdx] = questionObj;
+        } else {
+            list.push(questionObj);
+        }
+        list.sort((a, b) => a.number - b.number);
+
+        const sections = { ...(test.sections || { physics: [], chemistry: [], maths: [] }), [section]: list };
+        await this.updateTest(testId, { sections });
+        return questionObj;
+    }
+
+    async deleteTestQuestion(testId, section, qId) {
+        const test = await this.getTestById(testId);
+        if (!test) return false;
+        if (!['physics', 'chemistry', 'maths'].includes(section)) return false;
+        const list = (test.sections && Array.isArray(test.sections[section])) ? [...test.sections[section]] : [];
+        const nextList = list.filter(q => q.id !== qId);
+        if (nextList.length === list.length) return false;
+        const sections = { ...test.sections, [section]: nextList };
+        await this.updateTest(testId, { sections });
+        return true;
+    }
+
+    async getAttempt(testId, userId) {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const doc = await db.collection('testAttempts').findOne({ testId, userId });
+            if (!doc) return null;
+            const { _id, ...safe } = doc;
+            return safe;
+        }
+        if (!this.localData.testAttempts) this.localData.testAttempts = [];
+        return this.localData.testAttempts.find(a => a.testId === testId && a.userId === userId) || null;
+    }
+
+    async getAttemptById(attemptId) {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const doc = await db.collection('testAttempts').findOne({ id: attemptId });
+            if (!doc) return null;
+            const { _id, ...safe } = doc;
+            return safe;
+        }
+        if (!this.localData.testAttempts) this.localData.testAttempts = [];
+        return this.localData.testAttempts.find(a => a.id === attemptId) || null;
+    }
+
+    async getUserAttempts(userId) {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const docs = await db.collection('testAttempts').find({ userId }).toArray();
+            return docs.map(({ _id, ...safe }) => safe);
+        }
+        if (!this.localData.testAttempts) this.localData.testAttempts = [];
+        return this.localData.testAttempts.filter(a => a.userId === userId);
+    }
+
+    async getAttemptsForTest(testId) {
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const docs = await db.collection('testAttempts').find({ testId }).toArray();
+            return docs.map(({ _id, ...safe }) => safe);
+        }
+        if (!this.localData.testAttempts) this.localData.testAttempts = [];
+        return this.localData.testAttempts.filter(a => a.testId === testId);
+    }
+
+    async getAllAttemptCountsByTest() {
+        const counts = {};
+        const submittedCounts = {};
+        let attempts = [];
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            attempts = await db.collection('testAttempts').find({}, { projection: { testId: 1, status: 1 } }).toArray();
+        } else {
+            attempts = this.localData.testAttempts || [];
+        }
+        for (const a of attempts) {
+            counts[a.testId] = (counts[a.testId] || 0) + 1;
+            if (a.status === 'submitted' || a.status === 'auto_submitted') {
+                submittedCounts[a.testId] = (submittedCounts[a.testId] || 0) + 1;
+            }
+        }
+        return { counts, submittedCounts };
+    }
+
+    async startOrResumeAttempt(test, user) {
+        let attempt = await this.getAttempt(test.id, user.id);
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+
+        if (attempt) {
+            return attempt;
+        }
+
+        const endMs = new Date(test.endTime).getTime();
+        const durationMs = (Number(test.durationMinutes) || 180) * 60 * 1000;
+        const expiresAt = new Date(Math.min(nowMs + durationMs, endMs)).toISOString();
+
+        attempt = {
+            id: crypto.randomUUID(),
+            testId: test.id,
+            userId: user.id,
+            userName: user.name || user.email,
+            userEmail: user.email,
+            startedAt: nowIso,
+            expiresAt,
+            submittedAt: null,
+            status: 'in_progress',
+            responses: {},
+            scoreSummary: null,
+            createdAt: nowIso,
+            updatedAt: nowIso
+        };
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            try {
+                await db.collection('testAttempts').insertOne({ ...attempt });
+            } catch (e) {
+                // Handle duplicate key race
+                const existing = await this.getAttempt(test.id, user.id);
+                if (existing) return existing;
+                throw e;
+            }
+        } else {
+            if (!this.localData.testAttempts) this.localData.testAttempts = [];
+            this.localData.testAttempts.push(attempt);
+            this.saveLocal();
+        }
+        return attempt;
+    }
+
+    async saveAttemptResponses(attemptId, responses = {}) {
+        const now = new Date().toISOString();
+        const sanitized = {};
+        if (responses && typeof responses === 'object') {
+            for (const [qId, val] of Object.entries(responses)) {
+                if (!val || typeof val !== 'object') continue;
+                sanitized[String(qId)] = {
+                    answer: val.answer !== undefined && val.answer !== null && String(val.answer).trim() !== ''
+                        ? String(val.answer).trim()
+                        : null,
+                    markedForReview: Boolean(val.markedForReview),
+                    visited: Boolean(val.visited)
+                };
+            }
+        }
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const res = await db.collection('testAttempts').findOneAndUpdate(
+                { id: attemptId },
+                { $set: { responses: sanitized, updatedAt: now } },
+                { returnDocument: 'after' }
+            );
+            if (!res) return null;
+            const { _id, ...safe } = res;
+            return safe;
+        }
+
+        if (!this.localData.testAttempts) this.localData.testAttempts = [];
+        const attempt = this.localData.testAttempts.find(a => a.id === attemptId);
+        if (!attempt) return null;
+        attempt.responses = sanitized;
+        attempt.updatedAt = now;
+        this.saveLocal();
+        return attempt;
+    }
+
+    async finalizeAttempt(test, attempt, status = 'submitted') {
+        const now = new Date().toISOString();
+        const graded = this.gradeAttempt(test, attempt.responses || {});
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const res = await db.collection('testAttempts').findOneAndUpdate(
+                { id: attempt.id },
+                {
+                    $set: {
+                        status,
+                        submittedAt: now,
+                        scoreSummary: graded.summary,
+                        updatedAt: now
+                    }
+                },
+                { returnDocument: 'after' }
+            );
+            if (!res) return null;
+            const { _id, ...safe } = res;
+            return safe;
+        }
+
+        attempt.status = status;
+        attempt.submittedAt = now;
+        attempt.scoreSummary = graded.summary;
+        attempt.updatedAt = now;
+        this.saveLocal();
+        return attempt;
     }
 }
 

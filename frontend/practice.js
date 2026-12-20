@@ -64,7 +64,7 @@ authReady.then(async (currentUser) => {
         }
 
         chaptersGrid.innerHTML = filtered.map(ch => `
-            <div class="chapter-card" data-id="${ch.id}" data-name="${escapeHtml(ch.name)}">
+            <div class="chapter-card" data-id="${escapeHtml(ch.id)}" data-name="${escapeHtml(ch.name)}">
                 <div>
                     <div class="chapter-top">
                         <span class="chapter-cat-badge">${escapeHtml(ch.category)}</span>
@@ -309,7 +309,7 @@ authReady.then(async (currentUser) => {
                     <span>${isCorrect ? '🎉 Correct Answer! (+4 Marks)' : '❌ Incorrect Attempt (0 Marks)'}</span>
                 </div>
                 <div class="feedback-answer-reveal">
-                    <strong>Correct Answer:</strong> Option ${escapeHtml(answerDisplay)}
+                    <strong>Correct Answer:</strong> ${q.type === 'numerical' ? '' : 'Option '}${escapeHtml(answerDisplay)}
                 </div>
                 <div class="feedback-explanation">
                     <strong>Step-by-Step Solution & Concept:</strong>\n${escapeHtml(result.explanation || "No step-by-step solution provided.")}

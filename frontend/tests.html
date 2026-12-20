@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <title>JEE Main Mock Tests | Imagination</title>
+    <link rel="icon" type="image/png" href="/Logo.png">
+    <link rel="stylesheet" href="tests.css">
+    <!-- MathJax for rendering Mathematical, Physics & Chemistry LaTeX Formulas -->
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']]
+            },
+            svg: { fontCache: 'global' }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+
+    <!-- ===== STANDARD NAVBAR (Hidden during active exam) ===== -->
+    <header class="navbar" id="mainNavbar">
+        <div class="nav-brand">
+            <img src="Logo.png" alt="Logo" class="nav-logo-img">
+            <a href="/" class="logo">Imagination<span>.</span></a>
+        </div>
+        <nav class="nav-links" id="navLinks">
+            <a href="/">Home</a>
+            <a href="Dashboard.html#dashboard">Dashboard</a>
+            <a href="Practice.html">Practice</a>
+            <a href="tests.html" class="active">Mock Tests</a>
+            <a href="Syllabus.html">Syllabus</a>
+            <a href="admin.html#tests" id="adminNavPill" class="admin-pill" style="display:none;">⚙️ Admin Tests</a>
+        </nav>
+        <div class="nav-right">
+            <span class="nav-user" id="navUserName"></span>
+            <button type="button" class="nav-logout-btn" id="navLogoutBtn">Sign Out</button>
+            <button type="button" class="nav-menu-toggle" id="navMenuToggle" aria-label="Toggle menu">☰</button>
+        </div>
+    </header>
+
+    <!-- ===== 1. TESTS LOBBY VIEW ===== -->
+    <main class="container" id="testsLobbyView">
+        <section class="lobby-hero">
+            <span class="eyebrow">NTA JEE MAIN CBT SIMULATOR</span>
+            <h1>Full-Length <span>Mock Tests</span></h1>
+            <p>3-hour timed tests in exact JEE Main pattern. Results are automatically published 72 hours after each test window closes.</p>
+            <div class="pattern-pills">
+                <span>⏱ 3 Hours (180 Min)</span>
+                <span>📚 Physics • Chemistry • Maths</span>
+                <span>🔢 25 Qs / Subject (20 MCQ + 5 Numerical)</span>
+                <span>🎯 +4 / -1 MCQ &bull; +4 / 0 Num</span>
+                <span>🔒 Result after 72 hrs</span>
+            </div>
+        </section>
+
+        <!-- Admin shortcut banner -->
+        <div class="admin-test-banner" id="adminTestBanner" style="display:none;">
+            <div>
+                <strong>⚙️ Teacher / Admin Mode</strong>
+                <span>You can create tests, control fixed start/end time windows, add 75 questions, and view student marks immediately.</span>
+            </div>
+            <a href="admin.html#tests" class="btn btn-purple">Open Admin Test Manager →</a>
+        </div>
+
+        <!-- Filter tabs -->
+        <div class="filter-bar" id="lobbyFilterBar">
+            <button type="button" class="filter-btn active" data-filter="all">All Tests</button>
+            <button type="button" class="filter-btn" data-filter="live">Live Now</button>
+            <button type="button" class="filter-btn" data-filter="upcoming">Upcoming</button>
+            <button type="button" class="filter-btn" data-filter="completed">Attempted / Ended</button>
+        </div>
+
+        <!-- Tests Grid -->
+        <div class="tests-grid" id="testsGrid">
+            <div class="state-card">Loading mock tests…</div>
+        </div>
+    </main>
+
+    <!-- ===== 2. INSTRUCTIONS MODAL ===== -->
+    <div class="modal-backdrop" id="instructionsModal" style="display:none;">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <span class="eyebrow">READ CAREFULLY</span>
+                    <h2 id="instrTitle">Test Instructions</h2>
+                </div>
+                <button type="button" class="modal-close" id="btnCloseInstr" aria-label="Close">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="instr-meta-grid" id="instrMetaGrid"></div>
+
+                <h3>Exam Pattern &amp; Marking Scheme</h3>
+                <ul class="instr-list">
+                    <li>The test has <strong>3 sections</strong>: Physics, Chemistry, and Mathematics.</li>
+                    <li>Each section contains <strong>25 questions</strong>:
+                        <ul>
+                            <li><strong>Section A (Q1–Q20):</strong> Single Choice MCQ — <strong>+4</strong> for correct, <strong>-1</strong> for incorrect, <strong>0</strong> for unattempted.</li>
+                            <li><strong>Section B (Q21–Q25):</strong> Numerical Value Type — <strong>+4</strong> for correct, <strong>0</strong> for incorrect, <strong>0</strong> for unattempted.</li>
+                        </ul>
+                    </li>
+                    <li>You can freely switch between Physics, Chemistry, and Mathematics at any time during the test.</li>
+                    <li>Your responses are <strong>auto-saved</strong> to the server continuously.</li>
+                    <li>The test will <strong>automatically submit</strong> when the timer reaches <code>00:00:00</code> or when the scheduled test window closes.</li>
+                    <li><strong>72-Hour Result Policy:</strong> Your marks, rank, and detailed answer key will be unlocked automatically <strong>72 hours after the test window ends</strong>.</li>
+                </ul>
+
+                <h3>Question Palette Legend</h3>
+                <div class="legend-grid">
+                    <div class="legend-item"><span class="pal-dot dot-not-visited">1</span> Not Visited</div>
+                    <div class="legend-item"><span class="pal-dot dot-not-answered">2</span> Not Answered</div>
+                    <div class="legend-item"><span class="pal-dot dot-answered">3</span> Answered</div>
+                    <div class="legend-item"><span class="pal-dot dot-marked">4</span> Marked for Review</div>
+                    <div class="legend-item"><span class="pal-dot dot-answered-marked">5</span> Answered &amp; Marked</div>
+                </div>
+
+                <label class="instr-agree">
+                    <input type="checkbox" id="instrAgreeChk">
+                    <span>I have read and understood all instructions. I am ready to begin the test.</span>
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" id="btnCancelInstr">Cancel</button>
+                <button type="button" class="btn btn-primary" id="btnConfirmStart" disabled>Start Exam Now →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 3. LIVE CBT EXAM VIEW ===== -->
+    <div class="exam-shell" id="examView" style="display:none;">
+        <!-- Sticky Exam Header -->
+        <header class="exam-header">
+            <div class="exam-header-left">
+                <img src="Logo.png" alt="Logo" class="exam-logo">
+                <div class="exam-title-wrap">
+                    <h2 id="examTestTitle">JEE Main Mock Test</h2>
+                    <span class="save-status" id="saveStatus">Saved ✓</span>
+                </div>
+            </div>
+            <div class="exam-header-right">
+                <div class="timer-box" id="timerBox">
+                    <span class="timer-label">TIME LEFT</span>
+                    <span class="timer-value" id="timerValue">03:00:00</span>
+                </div>
+                <button type="button" class="btn-palette-toggle" id="btnPaletteToggle" aria-label="Open question palette">
+                    ☰ <span id="paletteToggleCount">0/75</span>
+                </button>
+                <button type="button" class="btn btn-success btn-sm" id="btnOpenSubmitModal">Submit</button>
+            </div>
+        </header>
+
+        <!-- Subject Switcher Tabs -->
+        <div class="subject-tabs" id="subjectTabs">
+            <button type="button" class="subj-tab active" data-section="physics">
+                Physics <span class="subj-count" id="subjCount-physics">0/25</span>
+            </button>
+            <button type="button" class="subj-tab" data-section="chemistry">
+                Chemistry <span class="subj-count" id="subjCount-chemistry">0/25</span>
+            </button>
+            <button type="button" class="subj-tab" data-section="maths">
+                Maths <span class="subj-count" id="subjCount-maths">0/25</span>
+            </button>
+        </div>
+
+        <!-- Exam Body Grid -->
+        <div class="exam-body">
+            <!-- Left: Question Display Area -->
+            <section class="question-panel">
+                <div class="q-panel-top">
+                    <div class="q-badges">
+                        <span class="q-num-badge" id="qNumBadge">Q1</span>
+                        <span class="q-sec-badge" id="qSecBadge">Section A • Single Choice</span>
+                    </div>
+                    <span class="q-marks-badge" id="qMarksBadge">+4 / -1</span>
+                </div>
+
+                <div class="q-scroll-area" id="questionScrollArea">
+                    <div class="q-text" id="examQuestionText"></div>
+                    <div class="q-image-wrap" id="examQuestionImage" style="display:none;"></div>
+                    <div class="q-response-area" id="examResponseArea"></div>
+                </div>
+
+                <!-- Sticky Bottom Action Bar -->
+                <footer class="exam-bottom-bar">
+                    <button type="button" class="btn btn-outline" id="btnExamPrev">← Prev</button>
+                    <button type="button" class="btn btn-ghost" id="btnClearResponse">Clear</button>
+                    <button type="button" class="btn btn-purple-outline" id="btnMarkReview">Mark &amp; Next</button>
+                    <button type="button" class="btn btn-primary" id="btnSaveNext">Save &amp; Next →</button>
+                </footer>
+            </section>
+
+            <!-- Right: Question Palette Sidebar (Slide-over drawer on mobile) -->
+            <div class="palette-overlay" id="paletteOverlay"></div>
+            <aside class="palette-sidebar" id="paletteSidebar">
+                <div class="palette-head">
+                    <h3 id="paletteTitle">Physics Palette</h3>
+                    <button type="button" class="palette-close" id="btnPaletteClose" aria-label="Close palette">×</button>
+                </div>
+
+                <div class="palette-stats" id="paletteStats"></div>
+
+                <div class="palette-grid-wrap">
+                    <div class="palette-subhead">Section A — Single Choice MCQ (Q1–Q20)</div>
+                    <div class="palette-grid" id="paletteGridMcq"></div>
+                    <div class="palette-subhead" style="margin-top:14px;">Section B — Numerical (Q21–Q25)</div>
+                    <div class="palette-grid" id="paletteGridNum"></div>
+                </div>
+
+                <div class="palette-footer">
+                    <button type="button" class="btn btn-success btn-block" id="btnPaletteSubmit">Submit Test</button>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- ===== SUBMIT CONFIRMATION MODAL ===== -->
+    <div class="modal-backdrop" id="submitModal" style="display:none;">
+        <div class="modal-card modal-sm">
+            <div class="modal-header">
+                <h2>Submit Test?</h2>
+                <button type="button" class="modal-close" id="btnCloseSubmit">×</button>
+            </div>
+            <div class="modal-body">
+                <p style="color:#475569; font-size:14px; margin-bottom:14px;">Please review your attempt summary before final submission. You cannot re-enter after submitting.</p>
+                <div id="submitSummaryTable"></div>
+                <p class="submit-lock-note">🔒 Your result &amp; solutions will be available 72 hours after the test window closes.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" id="btnCancelSubmit">Resume Test</button>
+                <button type="button" class="btn btn-success" id="btnFinalSubmit">Confirm Final Submit</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 4. 72-HOUR LOCKED CONFIRMATION VIEW ===== -->
+    <main class="container" id="lockedView" style="display:none;">
+        <div class="locked-card">
+            <div class="locked-icon">🔒</div>
+            <span class="eyebrow">TEST SUBMITTED</span>
+            <h1 id="lockedTestTitle">Your Test Has Been Submitted</h1>
+            <p class="locked-desc">Great effort! As per exam policy, results, ranks, and answer keys are released <strong>72 hours after the test window closes</strong>.</p>
+            <div class="countdown-box">
+                <span class="countdown-label">RESULT UNLOCKS IN</span>
+                <div class="countdown-value" id="lockedCountdown">--:--:--</div>
+                <div class="countdown-date" id="lockedReleaseDate"></div>
+            </div>
+            <p class="locked-submitted-at" id="lockedSubmittedAt"></p>
+            <button type="button" class="btn btn-primary" id="btnLockedBack">← Back to Mock Tests</button>
+        </div>
+    </main>
+
+    <!-- ===== 5. FULL RESULT & SOLUTIONS VIEW ===== -->
+    <main class="container" id="resultView" style="display:none;">
+        <div class="result-top-bar">
+            <button type="button" class="btn btn-outline" id="btnResultBack">← Back to Mock Tests</button>
+            <span class="result-unlocked-pill">✅ Official Result Published</span>
+        </div>
+
+        <section class="result-hero" id="resultHero"></section>
+        <section class="result-subjects" id="resultSubjects"></section>
+
+        <section class="review-section">
+            <div class="review-header">
+                <h2>Answer Key &amp; Detailed Solutions</h2>
+                <div class="review-controls">
+                    <div class="review-subj-tabs" id="reviewSubjTabs">
+                        <button type="button" class="r-tab active" data-sec="physics">Physics</button>
+                        <button type="button" class="r-tab" data-sec="chemistry">Chemistry</button>
+                        <button type="button" class="r-tab" data-sec="maths">Maths</button>
+                    </div>
+                    <div class="review-filter-pills" id="reviewFilterPills">
+                        <button type="button" class="rf-btn active" data-rf="all">All</button>
+                        <button type="button" class="rf-btn" data-rf="correct">Correct</button>
+                        <button type="button" class="rf-btn" data-rf="wrong">Wrong</button>
+                        <button type="button" class="rf-btn" data-rf="unattempted">Unattempted</button>
+                    </div>
+                </div>
+            </div>
+            <div id="reviewList" class="review-list"></div>
+        </section>
+    </main>
+
+    <footer class="footer" id="mainFooter">
+        © 2026 Imagination. Learn smarter, achieve more.
+    </footer>
+
+    <script src="auth.js"></script>
+    <script src="tests.js"></script>
+</body>
+</html>

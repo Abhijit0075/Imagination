@@ -33,7 +33,7 @@
                 </button>
 
                 <div id="logo-container">
-                    <img src="Screenshot 2026-09-27 175750.png" alt="Logo">
+                    <img src="Logo.png" alt="Logo">
                     <h2>Imagination</h2>
                 </div>
             </div>
@@ -88,6 +88,11 @@
                 <a href="Practice.html" class="dashboard-nav-link">
                     <span class="dashboard-nav-icon">✎</span>
                     <span>Practice</span>
+                </a>
+
+                <a href="tests.html" class="dashboard-nav-link">
+                    <span class="dashboard-nav-icon">📝</span>
+                    <span>Mock Tests</span>
                 </a>
 
                 <a href="Dashboard.html#leaderboard" class="dashboard-nav-link">
@@ -233,11 +238,27 @@
             });
         });
 
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return "";
+            const div = document.createElement("div");
+            div.textContent = String(text);
+            return div.innerHTML;
+        }
+
+        function safeUrl(url) {
+            if (!url) return "";
+            const trimmed = String(url).trim();
+            if (/^https?:\/\//i.test(trimmed) || (trimmed.startsWith("/") && !trimmed.startsWith("//"))) {
+                return trimmed;
+            }
+            return "";
+        }
+
         /* Dynamic Auth State Navbar */
         (async function checkLogin() {
             const token = localStorage.getItem('imagination_token');
             const authButtons = document.getElementById("authButtons");
-            if (!token) return;
+            if (!token || !authButtons) return;
 
             try {
                 const res = await fetch('/api/auth/me', {
@@ -247,7 +268,7 @@
                 if (res.ok) {
                     const data = await res.json();
                     if (data.user && data.user.status === 'approved') {
-                        const firstName = (data.user.name || 'User').split(' ')[0];
+                        const firstName = escapeHtml((data.user.name || 'User').split(' ')[0]);
                         const adminButton = data.user.role === 'admin'
                             ? `<a href="admin.html" class="button" style="text-decoration:none; display:inline-block; padding:8px 16px; background:#7C3AED;">
                                    <span style="color:white; font-size:13px; font-weight:700;">⚙️ Admin</span>
@@ -255,7 +276,7 @@
                             : '';
 
                         authButtons.innerHTML = `
-                            <div style="display:flex; align-items:center; gap:10px;">
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
                                 <span style="font-size:13px; font-weight:600; color:#526078;">Hi, ${firstName}</span>
                                 <a href="Dashboard.html" class="button" style="text-decoration:none; display:inline-block; padding:8px 18px;">
                                     <span style="color:white;">Dashboard</span>
@@ -266,6 +287,80 @@
                     }
                 }
             } catch (_) {}
+        })();
+
+        /* ===== "Do You Know?" — Fetch facts from /api/facts (public) ===== */
+        (async function loadFacts() {
+            const grid  = document.getElementById('dykGrid');
+            const empty = document.getElementById('dykEmpty');
+            if (!grid || !empty) return;
+
+            try {
+                const res = await fetch('/api/facts');
+                if (!res.ok) throw new Error('API error');
+                const { facts } = await res.json();
+
+                grid.innerHTML = '';
+
+                if (!facts || facts.length === 0) {
+                    grid.style.display = 'none';
+                    empty.style.display = '';
+                    return;
+                }
+
+                empty.style.display = 'none';
+                grid.style.display = '';
+
+                // Color palette for card accents
+                const colors = [
+                    { bg: '#EFF6FF', border: '#BFDBFE', accent: '#2563EB', tag: '#1E40AF' },
+                    { bg: '#F0FDF4', border: '#BBF7D0', accent: '#16A34A', tag: '#166534' },
+                    { bg: '#FDF4FF', border: '#E9D5FF', accent: '#9333EA', tag: '#6B21A8' },
+                    { bg: '#FFFBEB', border: '#FDE68A', accent: '#D97706', tag: '#92400E' },
+                    { bg: '#FFF1F2', border: '#FECDD3', accent: '#E11D48', tag: '#9F1239' },
+                    { bg: '#F0F9FF', border: '#BAE6FD', accent: '#0284C7', tag: '#075985' }
+                ];
+
+                facts.forEach((fact, i) => {
+                    const c = colors[i % colors.length];
+                    const card = document.createElement('div');
+                    card.className = 'dyk-card';
+                    card.style.setProperty('--card-bg', c.bg);
+                    card.style.setProperty('--card-border', c.border);
+                    card.style.setProperty('--card-accent', c.accent);
+
+                    const cleanImg = safeUrl(fact.imageUrl);
+                    const img = cleanImg
+                        ? `<div class="dyk-card-img"><img src="${escapeHtml(cleanImg)}" alt="${escapeHtml(fact.title || 'Math fact')}" loading="lazy"></div>`
+                        : '';
+
+                    const symbols = ['∑', 'π', '∞', '√', '∫', 'Δ', 'θ', 'φ', 'λ', 'Ω'];
+                    const sym = symbols[i % symbols.length];
+
+                    const title = fact.title
+                        ? `<h3 class="dyk-card-title">${escapeHtml(fact.title)}</h3>`
+                        : '';
+
+                    card.innerHTML = `
+                        <div class="dyk-card-symbol" style="color:${c.accent}">${sym}</div>
+                        ${img}
+                        ${title}
+                        <p class="dyk-card-body">${escapeHtml(fact.body)}</p>
+                        <div class="dyk-card-footer">
+                            <span class="dyk-card-tag" style="background:${c.bg}; color:${c.tag}; border:1px solid ${c.border}">✨ Math Fact</span>
+                        </div>
+                    `;
+
+                    card.style.animationDelay = `${i * 0.08}s`;
+                    grid.appendChild(card);
+                });
+
+            } catch (err) {
+                console.error('Facts load error:', err);
+                grid.innerHTML = '';
+                grid.style.display = 'none';
+                empty.style.display = '';
+            }
         })();
     </script>
 
