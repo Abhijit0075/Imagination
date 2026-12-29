@@ -440,13 +440,34 @@ app.get('/api/practice/questions', authenticateToken, requireApproved, async (re
 // Verify student answer and return immediate feedback + solution
 app.post('/api/practice/verify', authenticateToken, requireApproved, async (req, res) => {
     try {
-        const { questionId, studentAnswer } = req.body;
+        const { questionId, studentAnswer, timeSpentSeconds } = req.body;
         if (!questionId || studentAnswer === undefined || studentAnswer === null || studentAnswer === '') {
             return res.status(400).json({ error: 'Question ID and student answer are required.' });
         }
 
+        const cleanSeconds = Math.max(1, Math.min(36000, Math.round(Number(timeSpentSeconds) || 1)));
         const result = await db.verifyAnswer(questionId, studentAnswer);
-        res.json(result);
+
+        let leaderboardInfo = { recorded: false, alreadySolvedThisMonth: false, timeSpentSeconds: cleanSeconds };
+        if (result.isCorrect) {
+            const solveRes = await db.recordPracticeSolve({
+                userId: req.user.id,
+                userName: req.user.name,
+                userEmail: req.user.email,
+                role: req.user.role,
+                questionId,
+                timeSpentSeconds: cleanSeconds
+            });
+            if (solveRes) {
+                leaderboardInfo = {
+                    recorded: !solveRes.alreadySolvedThisMonth,
+                    alreadySolvedThisMonth: solveRes.alreadySolvedThisMonth,
+                    timeSpentSeconds: cleanSeconds
+                };
+            }
+        }
+
+        res.json({ ...result, ...leaderboardInfo });
     } catch (err) {
         console.error('Error verifying answer:', err);
         res.status(400).json({ error: err.message || 'Failed to verify answer.' });
@@ -1420,8 +1441,60 @@ app.get('/api/admin/tests/:id/results/:attemptId', authenticateToken, requireAdm
     }
 });
 
+// ============================================================
+// Monthly Practice Leaderboard Routes (Auto-updates Midnight IST)
+// ============================================================
+
+// Get current month's leaderboard (auto-builds today's 00:00 IST snapshot if missing)
+app.get('/api/leaderboard', authenticateToken, requireApproved, async (req, res) => {
+    try {
+        const data = await db.getMonthlyLeaderboard(req.user.id);
+        res.json(data);
+    } catch (err) {
+        console.error('Error loading leaderboard:', err);
+        res.status(500).json({ error: 'Failed to load monthly leaderboard.' });
+    }
+});
+
+// Admin: Optional manual snapshot refresh (includes solves up to right now)
+app.post('/api/admin/leaderboard/refresh', authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        const snapshot = await db.buildAndSaveMidnightLeaderboardSnapshot(Date.now(), true);
+        res.json({ message: 'Leaderboard snapshot refreshed.', snapshot });
+    } catch (err) {
+        console.error('Error refreshing leaderboard:', err);
+        res.status(500).json({ error: 'Failed to refresh leaderboard.' });
+    }
+});
+
+// Midnight Cron endpoint (Vercel Cron hits at 18:30 UTC = 00:00 IST daily)
+app.get('/api/cron/leaderboard', async (req, res) => {
+    try {
+        const snapshot = await db.buildAndSaveMidnightLeaderboardSnapshot(Date.now(), false);
+        res.json({ ok: true, snapshotDate: snapshot.snapshotDate, entries: snapshot.entries.length });
+    } catch (err) {
+        console.error('Midnight leaderboard cron error:', err);
+        res.status(500).json({ error: 'Cron failed.' });
+    }
+});
+
+function scheduleMidnightLeaderboardJob() {
+    const parts = db.getIstTimeParts(Date.now());
+    const delayMs = Math.max(5000, new Date(parts.nextMidnightIso).getTime() - Date.now() + 1500);
+    setTimeout(async () => {
+        try {
+            await db.buildAndSaveMidnightLeaderboardSnapshot(Date.now(), false);
+            console.log('🕛 [Leaderboard] Midnight IST snapshot updated.');
+        } catch (e) {
+            console.error('[Leaderboard] Midnight update error:', e);
+        }
+        scheduleMidnightLeaderboardJob();
+    }, delayMs).unref();
+}
+
 // Standalone local execution
 if (require.main === module) {
+    scheduleMidnightLeaderboardJob();
     app.listen(PORT, () => {
         console.log(`\n======================================================`);
         console.log(`🚀 Imagination Server is running!`);

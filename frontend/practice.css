@@ -288,6 +288,27 @@ body {
     color: var(--blue);
 }
 
+.arena-pills-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.arena-timer-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-radius: 20px;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1D4ED8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .arena-score-pill {
     padding: 8px 18px;
     border-radius: 20px;

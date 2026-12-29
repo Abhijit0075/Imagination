@@ -108,6 +108,8 @@ class Database {
             facts: [],
             tests: [],
             testAttempts: [],
+            practiceSolves: [],
+            leaderboardSnapshots: [],
             subscriptionRequests: []
         };
 
@@ -138,6 +140,8 @@ class Database {
                 if (!this.localData.facts) this.localData.facts = [];
                 if (!this.localData.tests) this.localData.tests = [];
                 if (!this.localData.testAttempts) this.localData.testAttempts = [];
+                if (!this.localData.practiceSolves) this.localData.practiceSolves = [];
+                if (!this.localData.leaderboardSnapshots) this.localData.leaderboardSnapshots = [];
                 if (!this.localData.questions || this.localData.questions.length === 0) {
                     this.localData.questions = [...STARTER_QUESTIONS];
                     this.saveLocal();
@@ -237,6 +241,9 @@ class Database {
             await cachedDb.collection('facts').createIndex({ createdAt: -1 });
             await cachedDb.collection('tests').createIndex({ startTime: -1 });
             await cachedDb.collection('testAttempts').createIndex({ testId: 1, userId: 1 }, { unique: true });
+            await cachedDb.collection('practiceSolves').createIndex({ userId: 1, questionId: 1, monthKey: 1 }, { unique: true });
+            await cachedDb.collection('practiceSolves').createIndex({ monthKey: 1, solvedAt: 1 });
+            await cachedDb.collection('leaderboardSnapshots').createIndex({ snapshotDate: 1 }, { unique: true });
         } catch (_) {}
 
         // Seed initial admin and starter questions in MongoDB if not exists
@@ -1335,6 +1342,217 @@ class Database {
         attempt.updatedAt = now;
         this.saveLocal();
         return attempt;
+    }
+
+    // ========================================================
+    // Practice Solve Timing & Midnight Monthly Leaderboard
+    // ========================================================
+
+    getIstTimeParts(nowMs = Date.now()) {
+        const IST_OFFSET_MS = 330 * 60 * 1000; // UTC+5:30
+        const istDate = new Date(nowMs + IST_OFFSET_MS);
+        const y = istDate.getUTCFullYear();
+        const m = String(istDate.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(istDate.getUTCDate()).padStart(2, '0');
+
+        const monthKey = `${y}-${m}`;
+        const dateKey = `${y}-${m}-${d}`;
+        const todayMidnightMs = Date.UTC(y, istDate.getUTCMonth(), istDate.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS;
+        const nextMidnightMs = todayMidnightMs + 24 * 60 * 60 * 1000;
+        const monthStartMs = Date.UTC(y, istDate.getUTCMonth(), 1, 0, 0, 0, 0) - IST_OFFSET_MS;
+
+        return {
+            monthKey,
+            dateKey,
+            monthLabel: new Date(monthStartMs + IST_OFFSET_MS).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+            todayMidnightIso: new Date(todayMidnightMs).toISOString(),
+            nextMidnightIso: new Date(nextMidnightMs).toISOString(),
+            monthStartIso: new Date(monthStartMs).toISOString()
+        };
+    }
+
+    async recordPracticeSolve({ userId, userName, userEmail, role, questionId, timeSpentSeconds }) {
+        if (!userId || !questionId) return null;
+        const nowMs = Date.now();
+        const { monthKey } = this.getIstTimeParts(nowMs);
+        const cleanTime = Math.max(1, Math.min(36000, Math.round(Number(timeSpentSeconds) || 1)));
+
+        const record = {
+            id: crypto.randomUUID(),
+            userId,
+            userName: userName || userEmail || 'Student',
+            userEmail: userEmail || '',
+            role: role || 'student',
+            questionId,
+            monthKey,
+            timeSpentSeconds: cleanTime,
+            solvedAt: new Date(nowMs).toISOString()
+        };
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            const existing = await db.collection('practiceSolves').findOne({ userId, questionId, monthKey });
+            if (existing) {
+                return { alreadySolvedThisMonth: true, record: existing };
+            }
+            try {
+                await db.collection('practiceSolves').insertOne({ ...record });
+                return { alreadySolvedThisMonth: false, record };
+            } catch (_) {
+                return { alreadySolvedThisMonth: true, record };
+            }
+        }
+
+        if (!this.localData.practiceSolves) this.localData.practiceSolves = [];
+        const existing = this.localData.practiceSolves.find(
+            s => s.userId === userId && s.questionId === questionId && s.monthKey === monthKey
+        );
+        if (existing) {
+            return { alreadySolvedThisMonth: true, record: existing };
+        }
+        this.localData.practiceSolves.push(record);
+        this.saveLocal();
+        return { alreadySolvedThisMonth: false, record };
+    }
+
+    async buildAndSaveMidnightLeaderboardSnapshot(nowMs = Date.now(), forceCurrent = false) {
+        const parts = this.getIstTimeParts(nowMs);
+        const cutoffIso = forceCurrent ? new Date(nowMs).toISOString() : parts.todayMidnightIso;
+
+        let solves = [];
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            solves = await db.collection('practiceSolves').find({
+                monthKey: parts.monthKey,
+                solvedAt: { $lt: cutoffIso }
+            }).toArray();
+        } else {
+            if (!this.localData.practiceSolves) this.localData.practiceSolves = [];
+            solves = this.localData.practiceSolves.filter(
+                s => s.monthKey === parts.monthKey && s.solvedAt < cutoffIso
+            );
+        }
+
+        // Aggregate per user (only student role competes on student leaderboard; unique questions in month)
+        const byUser = new Map();
+        for (const s of solves) {
+            if (s.role === 'admin') continue;
+            if (!byUser.has(s.userId)) {
+                byUser.set(s.userId, {
+                    userId: s.userId,
+                    userName: s.userName || 'Student',
+                    solvedQuestions: new Set(),
+                    totalTimeSeconds: 0,
+                    lastSolvedAt: s.solvedAt
+                });
+            }
+            const entry = byUser.get(s.userId);
+            if (!entry.solvedQuestions.has(s.questionId)) {
+                entry.solvedQuestions.add(s.questionId);
+                entry.totalTimeSeconds += Math.max(1, Number(s.timeSpentSeconds) || 0);
+                if (s.solvedAt > entry.lastSolvedAt) entry.lastSolvedAt = s.solvedAt;
+            }
+        }
+
+        const ranked = Array.from(byUser.values())
+            .map(e => ({
+                userId: e.userId,
+                userName: e.userName,
+                solvedCount: e.solvedQuestions.size,
+                totalTimeSeconds: e.totalTimeSeconds,
+                avgTimeSeconds: e.solvedQuestions.size > 0 ? Math.round(e.totalTimeSeconds / e.solvedQuestions.size) : 0,
+                lastSolvedAt: e.lastSolvedAt
+            }))
+            .sort((a, b) =>
+                (b.solvedCount - a.solvedCount) ||
+                (a.totalTimeSeconds - b.totalTimeSeconds) ||
+                (new Date(a.lastSolvedAt) - new Date(b.lastSolvedAt))
+            )
+            .map((e, idx) => ({ rank: idx + 1, ...e }));
+
+        const snapshot = {
+            snapshotDate: parts.dateKey,
+            monthKey: parts.monthKey,
+            monthLabel: parts.monthLabel,
+            cutoffIso,
+            updatedAt: new Date(nowMs).toISOString(),
+            nextUpdateAt: parts.nextMidnightIso,
+            entries: ranked
+        };
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            await db.collection('leaderboardSnapshots').updateOne(
+                { snapshotDate: parts.dateKey },
+                { $set: snapshot },
+                { upsert: true }
+            );
+        } else {
+            if (!this.localData.leaderboardSnapshots) this.localData.leaderboardSnapshots = [];
+            const idx = this.localData.leaderboardSnapshots.findIndex(x => x.snapshotDate === parts.dateKey);
+            if (idx !== -1) this.localData.leaderboardSnapshots[idx] = snapshot;
+            else this.localData.leaderboardSnapshots.push(snapshot);
+            this.saveLocal();
+        }
+
+        return snapshot;
+    }
+
+    async getMonthlyLeaderboard(userId, nowMs = Date.now()) {
+        const parts = this.getIstTimeParts(nowMs);
+        let snapshot = null;
+
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            snapshot = await db.collection('leaderboardSnapshots').findOne({ snapshotDate: parts.dateKey });
+            if (snapshot) {
+                const { _id, ...safe } = snapshot;
+                snapshot = safe;
+            }
+        } else {
+            if (!this.localData.leaderboardSnapshots) this.localData.leaderboardSnapshots = [];
+            snapshot = this.localData.leaderboardSnapshots.find(x => x.snapshotDate === parts.dateKey) || null;
+        }
+
+        // Automatically build today's 00:00 IST midnight snapshot on first access after midnight
+        if (!snapshot) {
+            snapshot = await this.buildAndSaveMidnightLeaderboardSnapshot(nowMs, false);
+        }
+
+        // Compute user's today pending solves (solved >= todayMidnightIso)
+        let todaySolves = [];
+        if (this.useMongo) {
+            const db = await this.getMongo();
+            todaySolves = await db.collection('practiceSolves').find({
+                userId,
+                monthKey: parts.monthKey,
+                solvedAt: { $gte: parts.todayMidnightIso }
+            }).toArray();
+        } else {
+            if (!this.localData.practiceSolves) this.localData.practiceSolves = [];
+            todaySolves = this.localData.practiceSolves.filter(
+                s => s.userId === userId && s.monthKey === parts.monthKey && s.solvedAt >= parts.todayMidnightIso
+            );
+        }
+
+        const todayUnique = new Set(todaySolves.map(s => s.questionId));
+        const todayTimeSeconds = todaySolves.reduce((sum, s) => sum + (Number(s.timeSpentSeconds) || 0), 0);
+        const myEntry = (snapshot.entries || []).find(e => e.userId === userId) || null;
+
+        return {
+            monthKey: parts.monthKey,
+            monthLabel: parts.monthLabel,
+            snapshotDate: snapshot.snapshotDate,
+            lastUpdatedAt: snapshot.cutoffIso || snapshot.updatedAt,
+            nextUpdateAt: parts.nextMidnightIso,
+            serverNow: new Date(nowMs).toISOString(),
+            entries: snapshot.entries || [],
+            myStanding: myEntry,
+            pendingToday: {
+                solvedCount: todayUnique.size,
+                totalTimeSeconds: todayTimeSeconds
+            }
+        };
     }
 }
 

@@ -34,6 +34,7 @@
             <a href="Dashboard.html#dashboard">Dashboard</a>
             <a href="Practice.html" class="active">Practice</a>
             <a href="tests.html">Mock Tests</a>
+            <a href="Dashboard.html#leaderboard">Leaderboard</a>
             <a href="Syllabus.html">Syllabus</a>
             <a href="admin.html" id="adminNavPill" style="display:none; background:#7C3AED; color:white; padding:5px 12px; border-radius:8px; font-weight:700; font-size:12.5px; text-decoration:none;">⚙️ Admin Panel</a>
         </div>
@@ -76,7 +77,10 @@
         <section id="practiceArena">
             <div class="arena-header">
                 <button class="btn-back-chapters" id="btnBackToChapters">← Choose Another Chapter</button>
-                <span class="arena-score-pill" id="arenaScoreBadge">Score: 0 Correct</span>
+                <div class="arena-pills-right">
+                    <span class="arena-timer-pill" id="arenaTimerBadge" title="Time spent on this question">⏱ <strong id="questionTimerValue">00:00</strong></span>
+                    <span class="arena-score-pill" id="arenaScoreBadge">Score: 0 Correct</span>
+                </div>
             </div>
 
             <div style="margin-bottom: 20px;">

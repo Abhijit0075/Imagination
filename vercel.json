@@ -35,5 +35,11 @@
         { "key": "Referrer-Policy",        "value": "strict-origin-when-cross-origin" }
       ]
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/leaderboard",
+      "schedule": "30 18 * * *"
+    }
   ]
 }

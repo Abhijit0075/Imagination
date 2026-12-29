@@ -262,11 +262,36 @@
             </div>
         </section>
 
-        <section class="page placeholder-page" id="leaderboard">
+        <section class="page" id="leaderboard">
             <div class="page-heading">
-                <span class="eyebrow">STUDENT RANKINGS</span>
-                <h1>Leaderboard</h1>
-                <p>Track test rankings and math score milestones with other students.</p>
+                <span class="eyebrow" id="lbMonthEyebrow">MONTHLY PRACTICE LEADERBOARD</span>
+                <h1>Monthly <span>Leaderboard</span></h1>
+                <p>Ranked by unique questions solved in the current month. Ties are broken by <strong>less total time taken</strong>. Automatically updates every night at <strong>12:00 AM IST</strong>.</p>
+            </div>
+
+            <!-- Midnight Sync Status Banner -->
+            <div class="lb-sync-bar" id="lbSyncBar">
+                <div class="lb-sync-left">
+                    <span class="lb-dot"></span>
+                    <div>
+                        <strong id="lbLastUpdated">Last updated: Midnight (12:00 AM IST)</strong>
+                        <small id="lbNextUpdate">Next automatic update in —</small>
+                    </div>
+                </div>
+                <div class="lb-sync-actions">
+                    <a href="Practice.html" class="lb-practice-btn">✏️ Solve More Questions →</a>
+                    <button type="button" id="btnAdminRefreshLb" class="lb-refresh-btn" style="display:none;">🔄 Refresh Now (Admin)</button>
+                </div>
+            </div>
+
+            <!-- Student's Own Standing Card -->
+            <div class="lb-my-card" id="lbMyCard" style="display:none;"></div>
+
+            <!-- Leaderboard Table -->
+            <div class="lb-card">
+                <div id="leaderboardList" class="lb-list">
+                    <div class="loading-state">Loading monthly leaderboard…</div>
+                </div>
             </div>
         </section>
 

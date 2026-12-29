@@ -290,6 +290,167 @@ authReady.then(async (currentUser) => {
         fetchLectures();
     }
 
+    /* ============================================================
+       MONTHLY PRACTICE LEADERBOARD (Midnight IST Auto-Update)
+       ============================================================ */
+    let lbCountdownTimer = null;
+
+    function formatDuration(totalSec) {
+        const sec = Math.max(0, Math.round(Number(totalSec) || 0));
+        const hrs = Math.floor(sec / 3600);
+        const mins = Math.floor((sec % 3600) / 60);
+        const rem = sec % 60;
+        if (hrs > 0) return `${hrs}h ${mins}m ${rem}s`;
+        if (mins > 0) return `${mins}m ${rem}s`;
+        return `${rem}s`;
+    }
+
+    function formatMidnightCountdown(ms) {
+        if (ms <= 0) return 'Updating at midnight…';
+        const totalSec = Math.floor(ms / 1000);
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        const pad = n => String(n).padStart(2, '0');
+        return `${pad(h)}h ${pad(m)}m ${pad(s)}s`;
+    }
+
+    async function loadMonthlyLeaderboard() {
+        const listEl = document.getElementById('leaderboardList');
+        const myCard = document.getElementById('lbMyCard');
+        const eyebrow = document.getElementById('lbMonthEyebrow');
+        const lastUpEl = document.getElementById('lbLastUpdated');
+        const nextUpEl = document.getElementById('lbNextUpdate');
+        const adminRefreshBtn = document.getElementById('btnAdminRefreshLb');
+        if (!listEl) return;
+
+        if (currentUser.role === 'admin' && adminRefreshBtn) {
+            adminRefreshBtn.style.display = 'inline-block';
+        }
+
+        try {
+            const res = await authFetch('/api/leaderboard');
+            if (!res.ok) throw new Error('Failed to load leaderboard');
+            const data = await res.json();
+
+            if (eyebrow && data.monthLabel) {
+                eyebrow.textContent = `${data.monthLabel.toUpperCase()} • PRACTICE LEADERBOARD`;
+            }
+
+            if (lastUpEl && data.lastUpdatedAt) {
+                lastUpEl.textContent = `Snapshot updated: ${new Date(data.lastUpdatedAt).toLocaleString('en-IN', {
+                    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true
+                })}`;
+            }
+
+            if (nextUpEl && data.nextUpdateAt) {
+                const offsetMs = data.serverNow ? (new Date(data.serverNow).getTime() - Date.now()) : 0;
+                const nextMs = new Date(data.nextUpdateAt).getTime();
+                clearInterval(lbCountdownTimer);
+                const tick = () => {
+                    const diff = nextMs - (Date.now() + offsetMs);
+                    if (diff <= 0) {
+                        nextUpEl.textContent = 'Midnight reached! Reloading standings…';
+                        clearInterval(lbCountdownTimer);
+                        loadMonthlyLeaderboard();
+                        return;
+                    }
+                    nextUpEl.textContent = `Next midnight update (12:00 AM IST) in ${formatMidnightCountdown(diff)}`;
+                };
+                tick();
+                lbCountdownTimer = setInterval(tick, 1000);
+            }
+
+            // Show user's own standing + today's pending progress
+            if (myCard) {
+                const mine = data.myStanding;
+                const pending = data.pendingToday || { solvedCount: 0, totalTimeSeconds: 0 };
+                myCard.style.display = 'grid';
+                myCard.innerHTML = `
+                    <div class="lb-my-stat">
+                        <strong>${mine ? '#' + mine.rank : '—'}</strong>
+                        <span>Your Monthly Rank</span>
+                    </div>
+                    <div class="lb-my-stat">
+                        <strong>${mine ? mine.solvedCount : 0}</strong>
+                        <span>Solved (As of 12 AM)</span>
+                    </div>
+                    <div class="lb-my-stat">
+                        <strong>${mine ? formatDuration(mine.totalTimeSeconds) : '0s'}</strong>
+                        <span>Total Solve Time</span>
+                    </div>
+                    <div class="lb-my-stat">
+                        <strong>+${pending.solvedCount}</strong>
+                        <span>Solved Today (Updates 12 AM)</span>
+                    </div>
+                `;
+            }
+
+            const entries = data.entries || [];
+            if (entries.length === 0) {
+                listEl.innerHTML = `
+                    <div class="empty-announcements" style="border:none;">
+                        <div class="empty-ann-icon">🏆</div>
+                        <h3>No standings published yet for ${escapeHtml(data.monthLabel || 'this month')}</h3>
+                        <p>Solve questions in the Practice Arena! Standings update automatically every night at <strong>12:00 AM IST</strong>.</p>
+                    </div>`;
+                return;
+            }
+
+            listEl.innerHTML = `
+                <div class="lb-table-wrap">
+                    <table class="lb-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Student</th>
+                                <th>Solved (${escapeHtml(data.monthLabel || 'This Month')})</th>
+                                <th>Total Time</th>
+                                <th>Avg / Question</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${entries.map(e => {
+                                const isMe = e.userId === currentUser.id;
+                                const medal = e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : '';
+                                const rankCls = e.rank <= 3 ? `lb-rank-${e.rank}` : '';
+                                return `
+                                <tr class="${isMe ? 'is-me' : ''}">
+                                    <td><span class="lb-rank-badge ${rankCls}">${medal} #${e.rank}</span></td>
+                                    <td>
+                                        <strong>${escapeHtml(e.userName)}</strong>
+                                        ${isMe ? '<span class="lb-you-pill">YOU</span>' : ''}
+                                    </td>
+                                    <td><strong>${e.solvedCount}</strong> Qs</td>
+                                    <td style="font-family:monospace; font-weight:700;">${formatDuration(e.totalTimeSeconds)}</td>
+                                    <td style="color:#64748B;">${formatDuration(e.avgTimeSeconds)}</td>
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>`;
+        } catch (err) {
+            console.error('Error loading leaderboard:', err);
+            listEl.innerHTML = '<div class="loading-state" style="color:#DC2626;">Unable to load monthly leaderboard.</div>';
+        }
+    }
+
+    const btnAdminRefreshLb = document.getElementById('btnAdminRefreshLb');
+    if (btnAdminRefreshLb) {
+        btnAdminRefreshLb.addEventListener('click', async () => {
+            btnAdminRefreshLb.disabled = true;
+            btnAdminRefreshLb.textContent = 'Refreshing…';
+            try {
+                await authFetch('/api/admin/leaderboard/refresh', { method: 'POST' });
+                await loadMonthlyLeaderboard();
+            } finally {
+                btnAdminRefreshLb.disabled = false;
+                btnAdminRefreshLb.textContent = '🔄 Refresh Now (Admin)';
+            }
+        });
+    }
+
+    loadMonthlyLeaderboard();
 });
 
 function escapeHtml(text) {

@@ -26,6 +26,63 @@ authReady.then(async (currentUser) => {
     let studentScore = 0;
     let attemptedQuestions = new Set();
     let selectedAnswer = null; // string for single/numerical, array for multiple
+    let questionElapsed = {}; // { [qId]: accumulatedSeconds }
+    let activeQuestionStartMs = null;
+    let activeTimerInterval = null;
+
+    function formatElapsed(totalSec) {
+        const sec = Math.max(0, Math.floor(totalSec));
+        const hrs = Math.floor(sec / 3600);
+        const mins = Math.floor((sec % 3600) / 60);
+        const rem = sec % 60;
+        const pad = n => String(n).padStart(2, '0');
+        return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(rem)}` : `${pad(mins)}:${pad(rem)}`;
+    }
+
+    function formatHumanTime(totalSec) {
+        const sec = Math.max(1, Math.round(totalSec));
+        const mins = Math.floor(sec / 60);
+        const rem = sec % 60;
+        if (mins === 0) return `${rem}s`;
+        return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+    }
+
+    function pauseQuestionTimer(qId) {
+        if (qId && activeQuestionStartMs !== null) {
+            const delta = Math.max(0, Math.floor((Date.now() - activeQuestionStartMs) / 1000));
+            questionElapsed[qId] = (questionElapsed[qId] || 0) + delta;
+        }
+        activeQuestionStartMs = null;
+        clearInterval(activeTimerInterval);
+    }
+
+    function getQuestionSeconds(qId) {
+        const base = questionElapsed[qId] || 0;
+        if (activeQuestionStartMs !== null && questions[currentIndex] && questions[currentIndex].id === qId) {
+            return base + Math.max(0, Math.floor((Date.now() - activeQuestionStartMs) / 1000));
+        }
+        return base;
+    }
+
+    function startQuestionTimer(qId) {
+        clearInterval(activeTimerInterval);
+        const timerValEl = document.getElementById("questionTimerValue");
+        if (!qId) {
+            if (timerValEl) timerValEl.textContent = "00:00";
+            return;
+        }
+        if (attemptedQuestions.has(qId)) {
+            activeQuestionStartMs = null;
+            if (timerValEl) timerValEl.textContent = formatElapsed(questionElapsed[qId] || 0);
+            return;
+        }
+        activeQuestionStartMs = Date.now();
+        const update = () => {
+            if (timerValEl) timerValEl.textContent = formatElapsed(getQuestionSeconds(qId));
+        };
+        update();
+        activeTimerInterval = setInterval(update, 1000);
+    }
 
     /* ============================================================
        1. LOAD CHAPTERS CATALOG
@@ -135,6 +192,8 @@ authReady.then(async (currentUser) => {
 
     // Back to chapters button
     document.getElementById("btnBackToChapters").addEventListener("click", () => {
+        const curQ = questions[currentIndex];
+        if (curQ) pauseQuestionTimer(curQ.id);
         practiceArena.style.display = "none";
         chaptersView.style.display = "block";
         loadChapters(); // refresh counts
@@ -253,6 +312,9 @@ authReady.then(async (currentUser) => {
         if (window.MathJax && window.MathJax.typesetPromise) {
             window.MathJax.typesetPromise([qBox]).catch(() => {});
         }
+
+        // Start/resume per-question timer
+        startQuestionTimer(q.id);
     }
 
     /* ============================================================
@@ -271,12 +333,16 @@ authReady.then(async (currentUser) => {
         submitBtn.disabled = true;
         submitBtn.textContent = "Verifying…";
 
+        pauseQuestionTimer(q.id);
+        const timeSpentSeconds = Math.max(1, getQuestionSeconds(q.id));
+
         try {
             const res = await authFetch('/api/practice/verify', {
                 method: 'POST',
                 body: JSON.stringify({
                     questionId: q.id,
-                    studentAnswer: selectedAnswer
+                    studentAnswer: selectedAnswer,
+                    timeSpentSeconds
                 })
             });
 
@@ -303,10 +369,20 @@ authReady.then(async (currentUser) => {
                 answerDisplay = String(result.correctAnswer);
             }
 
+            const timeLabel = formatHumanTime(result.timeSpentSeconds || timeSpentSeconds);
+            const lbNote = isCorrect
+                ? (result.recorded
+                    ? `<div style="margin-top:8px; font-size:12px; font-weight:700; color:#1D4ED8;">🏆 Counted toward this month's Leaderboard (${timeLabel}) — updates at 12:00 AM IST!</div>`
+                    : result.alreadySolvedThisMonth
+                        ? `<div style="margin-top:8px; font-size:12px; font-weight:600; color:#475569;">✓ Already counted on this month's Leaderboard.</div>`
+                        : '')
+                : '';
+
             feedbackBox.className = `feedback-box ${isCorrect ? 'feedback-correct' : 'feedback-incorrect'}`;
             feedbackBox.innerHTML = `
-                <div class="feedback-title">
+                <div class="feedback-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                     <span>${isCorrect ? '🎉 Correct Answer! (+4 Marks)' : '❌ Incorrect Attempt (0 Marks)'}</span>
+                    <span style="font-size:12px; font-weight:800; padding:3px 10px; border-radius:50px; background:rgba(255,255,255,0.75); color:#1E293B;">⏱ Time Taken: ${escapeHtml(timeLabel)}</span>
                 </div>
                 <div class="feedback-answer-reveal">
                     <strong>Correct Answer:</strong> ${q.type === 'numerical' ? '' : 'Option '}${escapeHtml(answerDisplay)}
@@ -314,6 +390,7 @@ authReady.then(async (currentUser) => {
                 <div class="feedback-explanation">
                     <strong>Step-by-Step Solution & Concept:</strong>\n${escapeHtml(result.explanation || "No step-by-step solution provided.")}
                 </div>
+                ${lbNote}
             `;
             feedbackBox.style.display = "block";
 
@@ -338,6 +415,7 @@ authReady.then(async (currentUser) => {
     // Navigation buttons
     document.getElementById("btnPrevQ").addEventListener("click", () => {
         if (currentIndex > 0) {
+            if (questions[currentIndex]) pauseQuestionTimer(questions[currentIndex].id);
             currentIndex--;
             renderCurrentQuestion();
         }
@@ -345,6 +423,7 @@ authReady.then(async (currentUser) => {
 
     document.getElementById("btnNextQ").addEventListener("click", () => {
         if (currentIndex < questions.length - 1) {
+            if (questions[currentIndex]) pauseQuestionTimer(questions[currentIndex].id);
             currentIndex++;
             renderCurrentQuestion();
         }
