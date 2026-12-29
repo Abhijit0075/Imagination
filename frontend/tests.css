@@ -1351,3 +1351,200 @@ body.exam-active {
     .exam-bottom-bar .btn { width: 100%; padding: 10px 8px; font-size: 13px; }
     .exam-bottom-bar #btnSaveNext { min-width: 0; justify-self: stretch; }
 }
+
+/* ---------- STUDENT EXAM EASE-OF-USE & DOUBLE-CHECK SUBMIT ---------- */
+.btn-finish-top {
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    margin-left: 4px;
+}
+
+.btn-finish-top:hover:not(:disabled) {
+    background: rgba(22, 163, 74, 0.9);
+    border-color: #22C55E;
+}
+
+.exam-progress-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 16px;
+    background: #FFFFFF;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.exam-progress-track {
+    flex: 1;
+    height: 7px;
+    background: #E2E8F0;
+    border-radius: 50px;
+    overflow: hidden;
+}
+
+.exam-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #2563EB, #16A34A);
+    border-radius: 50px;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.exam-progress-text {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.q-top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.font-controls {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: white;
+}
+
+.font-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    color: #475569;
+    cursor: pointer;
+}
+
+.font-btn + .font-btn {
+    border-left: 1px solid var(--border);
+}
+
+.font-btn:hover {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+.palette-filter-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 10px 14px;
+    background: #F8FAFC;
+    border-bottom: 1px solid var(--border);
+}
+
+.pf-btn {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: white;
+    color: #475569;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pf-btn.active {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: white;
+}
+
+.pal-btn.is-hidden-by-filter {
+    display: none;
+}
+
+.exam-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 74px;
+    transform: translateX(-50%) translateY(16px);
+    background: rgba(15, 23, 42, 0.92);
+    color: white;
+    padding: 9px 18px;
+    border-radius: 50px;
+    font-size: 13px;
+    font-weight: 700;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 190;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+}
+
+.exam-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.submit-warning-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #991B1B;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.submit-quick-jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.double-check-banner {
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-radius: 12px;
+    padding: 12px 14px;
+    color: #92400E;
+}
+
+.double-check-banner strong {
+    display: block;
+    font-size: 14px;
+    margin-bottom: 4px;
+}
+
+.double-check-banner p {
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.step2-stats-pill {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: #F1F5F9;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1E293B;
+    text-align: center;
+}
+
+.submit-type-input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 2px solid #CBD5E1;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.submit-type-input:focus {
+    outline: none;
+    border-color: var(--green);
+}

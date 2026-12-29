@@ -11,8 +11,8 @@ const JWT_SECRET = process.env.JWT_SECRET || 'imagination-jee-maths-super-secure
 
 // Middleware
 app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Serve frontend static files
 app.use(express.static(path.join(__dirname, '..', 'frontend')));
@@ -514,17 +514,223 @@ app.delete('/api/admin/questions/:id', authenticateToken, requireAdmin, async (r
     }
 });
 
+// Teacher: Extract 1 or more questions from an uploaded image (JPEG, PNG, WebP, etc.)
+app.post('/api/admin/extract-questions-from-image', authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        let { imageBase64, mimeType, targetMode = 'practice', sectionHint = '', startingNumber = 1 } = req.body;
+
+        if (!imageBase64 || typeof imageBase64 !== 'string') {
+            return res.status(400).json({ error: 'Image data is required.' });
+        }
+
+        // Strip data URL prefix if present
+        const dataUrlMatch = imageBase64.match(/^data:([^;]+);base64,(.+)$/);
+        if (dataUrlMatch) {
+            mimeType = mimeType || dataUrlMatch[1];
+            imageBase64 = dataUrlMatch[2];
+        }
+
+        const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+        const cleanMime = String(mimeType || 'image/jpeg').toLowerCase();
+        if (!allowedTypes.includes(cleanMime)) {
+            return res.status(400).json({ error: 'Unsupported image format. Please upload JPEG, JPG, PNG, WebP, or GIF.' });
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY;
+        const openaiKey = process.env.OPENAI_API_KEY;
+
+        if (!geminiKey && !openaiKey) {
+            return res.status(400).json({
+                error: 'AI Image Extractor is not configured yet. Please add GEMINI_API_KEY in your Vercel Environment Variables (free from Google AI Studio) and redeploy.'
+            });
+        }
+
+        const startNum = Math.max(1, Math.min(25, Number(startingNumber) || 1));
+        const modeGuidance = targetMode === 'test'
+            ? `Target is a JEE Main Mock Test (${sectionHint || 'PCM'} section, starting at Q${startNum}). Questions 1-20 must be "single" choice MCQ (4 options A, B, C, D) and Questions 21-25 must be "numerical".`
+            : `Target is JEE Mathematics Practice Bank (${sectionHint || 'Mathematics'}). Type can be "single" (1 correct MCQ), "multiple" (one or more correct MSQ), or "numerical".`;
+
+        const prompt = `You are an expert JEE Physics/Chemistry/Mathematics question parser.
+Analyze the attached image carefully. It may contain ONE question or a BUNCH of questions (e.g. a worksheet, screenshot, textbook page, or handwritten/printed paper).
+
+${modeGuidance}
+
+Extract EVERY question visible in the image and return ONLY valid JSON with this exact schema:
+{
+  "questions": [
+    {
+      "number": 1,
+      "type": "single" | "multiple" | "numerical",
+      "questionText": "Full question text with clean LaTeX like $x^2 + 2x$ for math/chem formulas",
+      "options": [
+        { "id": "A", "text": "Option A text (with LaTeX if needed)" },
+        { "id": "B", "text": "Option B text" },
+        { "id": "C", "text": "Option C text" },
+        { "id": "D", "text": "Option D text" }
+      ],
+      "correctAnswer": "A" or ["A","C"] (for multiple) or "42" (for numerical),
+      "answerConfidence": "from_image" | "solved_by_ai",
+      "explanation": "Concise step-by-step solution using LaTeX",
+      "difficulty": "JEE Main" | "JEE Advanced"
+    }
+  ]
+}
+
+Rules:
+- Preserve all numbers, symbols, units, and equations accurately using $...$ for inline LaTeX.
+- For "numerical" questions, set "options" to [] and "correctAnswer" to a numeric string.
+- If the image marks or prints the answer key, use it and set "answerConfidence": "from_image". Otherwise solve carefully and set "answerConfidence": "solved_by_ai".
+- Number questions sequentially starting from ${startNum}.`;
+
+        let rawText = '';
+
+        if (geminiKey) {
+            const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
+            const apiRes = await fetch(geminiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [
+                            { text: prompt },
+                            { inline_data: { mime_type: cleanMime === 'image/jpg' ? 'image/jpeg' : cleanMime, data: imageBase64 } }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        temperature: 0.1
+                    }
+                })
+            });
+
+            const apiData = await apiRes.json();
+            if (!apiRes.ok) {
+                throw new Error((apiData.error && apiData.error.message) || 'Gemini Vision API error.');
+            }
+            rawText = apiData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        } else {
+            const apiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${openaiKey}`
+                },
+                body: JSON.stringify({
+                    model: 'gpt-4o-mini',
+                    response_format: { type: 'json_object' },
+                    messages: [{
+                        role: 'user',
+                        content: [
+                            { type: 'text', text: prompt },
+                            { type: 'image_url', image_url: { url: `data:${cleanMime};base64,${imageBase64}` } }
+                        ]
+                    }],
+                    temperature: 0.1
+                })
+            });
+            const apiData = await apiRes.json();
+            if (!apiRes.ok) {
+                throw new Error((apiData.error && apiData.error.message) || 'OpenAI Vision API error.');
+            }
+            rawText = apiData.choices?.[0]?.message?.content || '';
+        }
+
+        // Parse JSON (strip markdown fences if any)
+        const cleanedJson = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+        let parsed;
+        try {
+            parsed = JSON.parse(cleanedJson);
+        } catch (_) {
+            const match = cleanedJson.match(/\{[\s\S]*\}/);
+            if (!match) throw new Error('Could not parse extracted questions from AI response.');
+            parsed = JSON.parse(match[0]);
+        }
+
+        const rawList = Array.isArray(parsed.questions) ? parsed.questions : (Array.isArray(parsed) ? parsed : []);
+        if (rawList.length === 0) {
+            return res.status(422).json({ error: 'No readable questions were detected in this image. Please try a clearer image.' });
+        }
+
+        const normalized = rawList.map((q, idx) => {
+            const num = Number(q.number) || (startNum + idx);
+            let type = ['single', 'multiple', 'numerical'].includes(q.type) ? q.type : 'single';
+            if (targetMode === 'test') {
+                type = num <= 20 ? 'single' : 'numerical';
+            }
+
+            const options = type === 'numerical'
+                ? []
+                : ['A', 'B', 'C', 'D'].map(optId => {
+                    const found = Array.isArray(q.options) ? q.options.find(o => String(o.id).toUpperCase() === optId) : null;
+                    return { id: optId, text: found ? String(found.text || '').trim() : '' };
+                });
+
+            let correctAnswer = q.correctAnswer;
+            if (type === 'single') {
+                const str = Array.isArray(correctAnswer) ? String(correctAnswer[0] || 'A') : String(correctAnswer || 'A');
+                const letter = str.trim().toUpperCase().charAt(0);
+                correctAnswer = ['A', 'B', 'C', 'D'].includes(letter) ? letter : 'A';
+            } else if (type === 'multiple') {
+                const arr = Array.isArray(correctAnswer) ? correctAnswer : String(correctAnswer || 'A').split(',');
+                correctAnswer = arr.map(x => String(x).trim().toUpperCase()).filter(x => ['A', 'B', 'C', 'D'].includes(x));
+                if (correctAnswer.length === 0) correctAnswer = ['A'];
+            } else {
+                correctAnswer = String(correctAnswer ?? '0').trim();
+            }
+
+            return {
+                number: num,
+                type,
+                questionText: String(q.questionText || '').trim(),
+                options,
+                correctAnswer,
+                answerConfidence: q.answerConfidence === 'from_image' ? 'from_image' : 'solved_by_ai',
+                explanation: String(q.explanation || '').trim(),
+                difficulty: q.difficulty === 'JEE Advanced' ? 'JEE Advanced' : 'JEE Main'
+            };
+        });
+
+        res.json({
+            message: `Extracted ${normalized.length} question(s) from image.`,
+            questions: normalized
+        });
+    } catch (err) {
+        console.error('Error extracting questions from image:', err);
+        res.status(500).json({ error: err.message || 'Failed to extract questions from image.' });
+    }
+});
+
 // ============================================================
-// "Do You Know?" Facts Routes
+// "Do You Know?" Facts Routes (1 active wonder, 24-hour TTL)
 // ============================================================
 
-// GET all facts – PUBLIC (no auth required, visible on landing page)
+// GET active featured fact – PUBLIC (returns ONLY the single latest fact within 24 hours)
 app.get('/api/facts', async (req, res) => {
     try {
-        const facts = await db.getAllFacts();
-        res.json({ facts });
+        const activeFacts = await db.getAllFacts(true);
+        const featured = activeFacts.length > 0 ? [activeFacts[0]] : [];
+        res.json({
+            facts: featured,
+            serverNow: new Date().toISOString()
+        });
     } catch (err) {
         console.error('Error getting facts:', err);
+        res.status(500).json({ error: 'Failed to load facts.' });
+    }
+});
+
+// GET all facts (active + expired) – admin only
+app.get('/api/admin/facts', authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        const allFacts = await db.getAllFacts(false);
+        const latestActive = allFacts.find(f => f.isActive);
+        const facts = allFacts.map(f => ({
+            ...f,
+            isLiveOnHomepage: Boolean(latestActive && f.id === latestActive.id)
+        }));
+        res.json({ facts, serverNow: new Date().toISOString() });
+    } catch (err) {
+        console.error('Error getting admin facts:', err);
         res.status(500).json({ error: 'Failed to load facts.' });
     }
 });

@@ -519,7 +519,55 @@ authReady.then(async (currentUser) => {
 
         const pCount = document.getElementById('paletteToggleCount');
         if (pCount) pCount.textContent = `${totalAnswered}/${totalQuestions}`;
+
+        const pct = totalQuestions > 0 ? Math.round((totalAnswered / totalQuestions) * 100) : 0;
+        const fill = document.getElementById('examProgressFill');
+        const text = document.getElementById('examProgressText');
+        if (fill) fill.style.width = `${pct}%`;
+        if (text) text.textContent = `${totalAnswered} of ${totalQuestions} answered (${pct}%)`;
     }
+
+    // Toast notification helper
+    let toastTimer = null;
+    function showExamToast(msg) {
+        const el = document.getElementById('examToast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+    }
+
+    // Font size controls
+    let examFontPx = 16.5;
+    function applyExamFont() {
+        const qText = document.getElementById('examQuestionText');
+        if (qText) qText.style.fontSize = `${examFontPx}px`;
+        document.querySelectorAll('.exam-opt').forEach(o => {
+            o.style.fontSize = `${Math.max(13.5, examFontPx - 1)}px`;
+        });
+    }
+    const btnFontDec = document.getElementById('btnFontDec');
+    const btnFontInc = document.getElementById('btnFontInc');
+    if (btnFontDec) btnFontDec.addEventListener('click', () => {
+        examFontPx = Math.max(13.5, examFontPx - 1.5);
+        applyExamFont();
+    });
+    if (btnFontInc) btnFontInc.addEventListener('click', () => {
+        examFontPx = Math.min(22, examFontPx + 1.5);
+        applyExamFont();
+    });
+
+    // Palette filter state
+    let paletteFilter = 'all';
+    document.querySelectorAll('#paletteFilterBar .pf-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            paletteFilter = btn.dataset.pf;
+            document.querySelectorAll('#paletteFilterBar .pf-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderPalette();
+        });
+    });
 
     function renderExamQuestion() {
         renderSubjectTabs();
@@ -639,6 +687,7 @@ authReady.then(async (currentUser) => {
         document.getElementById('btnExamPrev').disabled = activeIndex === 0 && SECTION_ORDER.indexOf(activeSection) === 0;
         document.getElementById('questionScrollArea').scrollTop = 0;
 
+        applyExamFont();
         typesetMath(document.getElementById('questionScrollArea'));
     }
 
@@ -663,9 +712,13 @@ authReady.then(async (currentUser) => {
         numGrid.innerHTML = '';
 
         list.forEach((q, idx) => {
+            const st = getQuestionStatus(q);
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = `pal-btn st-${getQuestionStatus(q)}${idx === activeIndex ? ' current' : ''}`;
+            let hide = false;
+            if (paletteFilter === 'left' && (st === 'answered' || st === 'answered-marked')) hide = true;
+            if (paletteFilter === 'marked' && st !== 'marked' && st !== 'answered-marked') hide = true;
+            btn.className = `pal-btn st-${st}${idx === activeIndex ? ' current' : ''}${hide ? ' is-hidden-by-filter' : ''}`;
             btn.textContent = q.number;
             btn.addEventListener('click', () => {
                 activeIndex = idx;
@@ -739,6 +792,7 @@ authReady.then(async (currentUser) => {
         renderPalette();
         updateSubjectCounts();
         queueAutosave();
+        showExamToast('Answer cleared');
     });
 
     document.getElementById('btnMarkReview').addEventListener('click', () => {
@@ -748,6 +802,7 @@ authReady.then(async (currentUser) => {
             r.markedForReview = true;
             r.visited = true;
         }
+        showExamToast('Marked for review');
         moveNext();
     });
 
@@ -759,6 +814,33 @@ authReady.then(async (currentUser) => {
             r.visited = true;
         }
         moveNext();
+    });
+
+    // Auto-sync when connection comes back online
+    window.addEventListener('online', () => {
+        if (activeTest && activeAttempt && !isSubmitting) {
+            saveResponsesNow();
+            showExamToast('Back online — responses synced ✓');
+        }
+    });
+
+    // Desktop keyboard shortcuts (ignored inside inputs/modals)
+    document.addEventListener('keydown', (e) => {
+        if (examView.style.display === 'none' || isSubmitting) return;
+        if (submitModal.style.display !== 'none') return;
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+        if (e.key === 'ArrowRight') { e.preventDefault(); moveNext(); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); movePrev(); }
+        else {
+            const map = { '1': 'A', '2': 'B', '3': 'C', '4': 'D', 'a': 'A', 'b': 'B', 'c': 'C', 'd': 'D', 'A': 'A', 'B': 'B', 'C': 'C', 'D': 'D' };
+            const opt = map[e.key];
+            if (opt) {
+                const btn = document.querySelector(`#examResponseArea .exam-opt[data-opt="${opt}"]`);
+                if (btn) btn.click();
+            }
+        }
     });
 
     // Autosave helpers
@@ -838,12 +920,56 @@ authReady.then(async (currentUser) => {
         examTimerInterval = setInterval(tick, 1000);
     }
 
-    // Submit confirmation modal
+    // 2-Step Double-Check Submit confirmation modal
     const submitModal = document.getElementById('submitModal');
+    const submitStep1Body = document.getElementById('submitStep1Body');
+    const submitStep2Body = document.getElementById('submitStep2Body');
+    const submitStep1Footer = document.getElementById('submitStep1Footer');
+    const submitStep2Footer = document.getElementById('submitStep2Footer');
+    const submitDoubleChk = document.getElementById('submitDoubleChk');
+    const submitConfirmText = document.getElementById('submitConfirmText');
+    const btnFinalSubmit = document.getElementById('btnFinalSubmit');
+
+    function setSubmitModalStep(step) {
+        const isStep2 = step === 2;
+        document.getElementById('submitStepEyebrow').textContent = isStep2 ? 'STEP 2 OF 2 • DOUBLE-CHECK' : 'STEP 1 OF 2 • REVIEW';
+        document.getElementById('submitModalTitle').textContent = isStep2 ? 'Confirm Permanent Submission' : 'Review Before Submitting';
+        submitStep1Body.style.display = isStep2 ? 'none' : '';
+        submitStep1Footer.style.display = isStep2 ? 'none' : 'flex';
+        submitStep2Body.style.display = isStep2 ? '' : 'none';
+        submitStep2Footer.style.display = isStep2 ? 'flex' : 'none';
+
+        if (isStep2) {
+            submitDoubleChk.checked = false;
+            submitConfirmText.value = '';
+            btnFinalSubmit.disabled = true;
+        }
+    }
+
+    function updateFinalSubmitLock() {
+        const typedOk = submitConfirmText.value.trim().toUpperCase() === 'SUBMIT';
+        btnFinalSubmit.disabled = !(submitDoubleChk.checked && typedOk);
+    }
+
+    submitDoubleChk.addEventListener('change', updateFinalSubmitLock);
+    submitConfirmText.addEventListener('input', updateFinalSubmitLock);
+
+    function findFirstQuestionByStatus(mode) {
+        for (const sec of SECTION_ORDER) {
+            const list = activeTest.sections[sec] || [];
+            for (let idx = 0; idx < list.length; idx++) {
+                const st = getQuestionStatus(list[idx]);
+                if (mode === 'left' && st !== 'answered' && st !== 'answered-marked') return { sec, idx };
+                if (mode === 'marked' && (st === 'marked' || st === 'answered-marked')) return { sec, idx };
+            }
+        }
+        return null;
+    }
 
     function openSubmitModal() {
         if (!activeTest) return;
         closePaletteDrawer();
+        setSubmitModalStep(1);
 
         let totalQ = 0, totalAns = 0, totalMarked = 0, totalUn = 0;
         const rowsHtml = SECTION_ORDER.map(sec => {
@@ -881,6 +1007,48 @@ authReady.then(async (currentUser) => {
                 </tbody>
             </table>`;
 
+        document.getElementById('submitStep2Stats').textContent =
+            `Answered: ${totalAns}/${totalQ} • Unanswered: ${totalUn} • Marked: ${totalMarked}`;
+
+        const warnBox = document.getElementById('submitWarningBox');
+        if (totalUn > 0 || totalMarked > 0) {
+            warnBox.style.display = '';
+            warnBox.textContent = `Heads up: You still have ${totalUn} unanswered question(s) and ${totalMarked} marked for review.`;
+        } else {
+            warnBox.style.display = 'none';
+        }
+
+        const jumpBox = document.getElementById('submitQuickJump');
+        const firstLeft = findFirstQuestionByStatus('left');
+        const firstMarked = findFirstQuestionByStatus('marked');
+        if (firstLeft || firstMarked) {
+            jumpBox.style.display = 'flex';
+            jumpBox.innerHTML = `
+                ${firstLeft ? `<button type="button" class="btn btn-outline btn-sm" id="btnJumpLeft">Jump to Unanswered (${SECTION_LABELS[firstLeft.sec]} Q${activeTest.sections[firstLeft.sec][firstLeft.idx].number})</button>` : ''}
+                ${firstMarked ? `<button type="button" class="btn btn-purple-outline btn-sm" id="btnJumpMarked">Jump to Marked (${SECTION_LABELS[firstMarked.sec]} Q${activeTest.sections[firstMarked.sec][firstMarked.idx].number})</button>` : ''}
+            `;
+            const jl = document.getElementById('btnJumpLeft');
+            if (jl) jl.addEventListener('click', () => {
+                submitModal.style.display = 'none';
+                activeSection = firstLeft.sec;
+                activeIndex = firstLeft.idx;
+                markCurrentVisited();
+                renderExamQuestion();
+                renderPalette();
+            });
+            const jm = document.getElementById('btnJumpMarked');
+            if (jm) jm.addEventListener('click', () => {
+                submitModal.style.display = 'none';
+                activeSection = firstMarked.sec;
+                activeIndex = firstMarked.idx;
+                markCurrentVisited();
+                renderExamQuestion();
+                renderPalette();
+            });
+        } else {
+            jumpBox.style.display = 'none';
+        }
+
         submitModal.style.display = 'flex';
     }
 
@@ -888,7 +1056,9 @@ authReady.then(async (currentUser) => {
     document.getElementById('btnPaletteSubmit').addEventListener('click', openSubmitModal);
     document.getElementById('btnCloseSubmit').addEventListener('click', () => submitModal.style.display = 'none');
     document.getElementById('btnCancelSubmit').addEventListener('click', () => submitModal.style.display = 'none');
-    document.getElementById('btnFinalSubmit').addEventListener('click', () => submitTestNow(false));
+    document.getElementById('btnGoStep2').addEventListener('click', () => setSubmitModalStep(2));
+    document.getElementById('btnBackStep1').addEventListener('click', () => setSubmitModalStep(1));
+    btnFinalSubmit.addEventListener('click', () => submitTestNow(false));
 
     async function submitTestNow(isAuto = false) {
         if (!activeTest || isSubmitting) return;

@@ -159,13 +159,13 @@
     <!-- =====================================================
          DO YOU KNOW? SECTION
     ====================================================== -->
-    <section class="dyk-section" id="dyk-section">
+    <section class="dyk-section reveal-section" id="dyk-section">
 
         <!-- Section header -->
-        <div class="dyk-header">
-            <div class="dyk-badge">✨ Did You Know?</div>
-            <h2 class="dyk-title">Mathematical Wonders</h2>
-            <p class="dyk-subtitle">Fascinating facts from the world of mathematics — curated by your teacher.</p>
+        <div class="dyk-header reveal-item">
+            <div class="dyk-badge">✨ Today's Mathematical Wonder</div>
+            <h2 class="dyk-title">Do You Know?</h2>
+            <p class="dyk-subtitle">One extraordinary mathematical insight every day — refreshes after 24 hours.</p>
         </div>
 
         <!-- Decorative floating symbols -->
@@ -173,23 +173,25 @@
             <span>∑</span><span>π</span><span>∞</span><span>√</span><span>∫</span><span>Δ</span><span>θ</span><span>φ</span>
         </div>
 
-        <!-- Cards grid — filled by JS -->
-        <div class="dyk-grid" id="dykGrid">
-            <!-- Loading skeleton -->
-            <div class="dyk-skeleton"></div>
-            <div class="dyk-skeleton"></div>
+        <!-- Full-width single wonder container — filled by JS -->
+        <div class="dyk-showcase reveal-item" id="dykGrid">
+            <!-- Full-width loading skeleton -->
             <div class="dyk-skeleton"></div>
         </div>
 
         <!-- Empty state (hidden by default) -->
-        <div class="dyk-empty" id="dykEmpty" style="display:none;">
+        <div class="dyk-empty reveal-item" id="dykEmpty" style="display:none;">
             <div class="dyk-empty-icon">🔭</div>
-            <p>Mathematical wonders coming soon.<br>Check back later!</p>
+            <h3>No Active Wonder Right Now</h3>
+            <p>Today's mathematical wonder has ended or is on its way.<br>Check back soon for a fresh discovery!</p>
         </div>
 
-        <!-- Scroll-to-top button -->
-        <div style="text-align:center; margin-top:48px;">
-            <a href="#" class="dyk-top-btn">↑ Back to Top</a>
+        <!-- Smooth Scroll-to-top button -->
+        <div class="dyk-top-wrap reveal-item">
+            <button type="button" class="dyk-top-btn" id="backToTopBtn" aria-label="Scroll back to top">
+                <span class="top-arrow" aria-hidden="true">↑</span>
+                <span>Back to Top</span>
+            </button>
         </div>
 
     </section>
@@ -289,77 +291,161 @@
             } catch (_) {}
         })();
 
-        /* ===== "Do You Know?" — Fetch facts from /api/facts (public) ===== */
+        /* ===== Smooth Custom-Eased Back to Top Scroll ===== */
+        const backToTopBtn = document.getElementById('backToTopBtn');
+        function smoothScrollToTop(duration = 750) {
+            const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (prefersReduced) {
+                window.scrollTo(0, 0);
+                return;
+            }
+            const startY = window.scrollY || window.pageYOffset;
+            if (startY <= 0) return;
+            const startTime = performance.now();
+            const easeOutQuint = (t) => 1 - Math.pow(1 - t, 5);
+
+            function step(now) {
+                const elapsed = now - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                window.scrollTo(0, Math.round(startY * (1 - easeOutQuint(progress))));
+                if (progress < 1) requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
+        }
+        if (backToTopBtn) {
+            backToTopBtn.addEventListener('click', () => smoothScrollToTop(800));
+        }
+
+        /* ===== Smooth Scroll-Reveal Observer ===== */
+        (function initScrollReveal() {
+            const items = document.querySelectorAll('.reveal-item');
+            if (!items.length) return;
+            if (!('IntersectionObserver' in window)) {
+                items.forEach(el => el.classList.add('is-visible'));
+                return;
+            }
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                        observer.unobserve(entry.target);
+                    }
+                });
+            }, { threshold: 0.12, rootMargin: '0px 0px -30px 0px' });
+            items.forEach(el => observer.observe(el));
+        })();
+
+        /* ===== "Do You Know?" — Show ONLY 1 full-width wonder, active for 24 hours ===== */
         (async function loadFacts() {
-            const grid  = document.getElementById('dykGrid');
-            const empty = document.getElementById('dykEmpty');
-            if (!grid || !empty) return;
+            const container = document.getElementById('dykGrid');
+            const empty     = document.getElementById('dykEmpty');
+            if (!container || !empty) return;
+
+            let expiryTimer = null;
+
+            function formatRemaining(ms) {
+                if (ms <= 0) return 'Expired';
+                const totalMin = Math.ceil(ms / 60000);
+                const hrs = Math.floor(totalMin / 60);
+                const mins = totalMin % 60;
+                if (hrs > 0) return `${hrs}h ${mins}m left`;
+                return `${Math.max(1, mins)}m left`;
+            }
+
+            function showEmptyState() {
+                clearInterval(expiryTimer);
+                container.style.display = 'none';
+                container.innerHTML = '';
+                empty.style.display = '';
+                empty.classList.add('is-visible');
+            }
 
             try {
                 const res = await fetch('/api/facts');
                 if (!res.ok) throw new Error('API error');
-                const { facts } = await res.json();
+                const data = await res.json();
+                const facts = data.facts || [];
+                const serverNowMs = data.serverNow ? new Date(data.serverNow).getTime() : Date.now();
+                const clockOffsetMs = serverNowMs - Date.now();
+                const DAY_MS = 24 * 60 * 60 * 1000;
 
-                grid.innerHTML = '';
+                // Strictly pick ONLY the single newest fact within the 24-hour window
+                const nowMs = Date.now() + clockOffsetMs;
+                const activeFact = facts.find(f => {
+                    const createdMs = new Date(f.createdAt).getTime();
+                    const expiresMs = f.expiresAt ? new Date(f.expiresAt).getTime() : (createdMs + DAY_MS);
+                    return !isNaN(expiresMs) && expiresMs > nowMs;
+                });
 
-                if (!facts || facts.length === 0) {
-                    grid.style.display = 'none';
-                    empty.style.display = '';
+                if (!activeFact) {
+                    showEmptyState();
                     return;
                 }
 
-                empty.style.display = 'none';
-                grid.style.display = '';
+                const createdMs = new Date(activeFact.createdAt).getTime();
+                const expiresMs = activeFact.expiresAt ? new Date(activeFact.expiresAt).getTime() : (createdMs + DAY_MS);
 
-                // Color palette for card accents
-                const colors = [
-                    { bg: '#EFF6FF', border: '#BFDBFE', accent: '#2563EB', tag: '#1E40AF' },
-                    { bg: '#F0FDF4', border: '#BBF7D0', accent: '#16A34A', tag: '#166534' },
-                    { bg: '#FDF4FF', border: '#E9D5FF', accent: '#9333EA', tag: '#6B21A8' },
-                    { bg: '#FFFBEB', border: '#FDE68A', accent: '#D97706', tag: '#92400E' },
-                    { bg: '#FFF1F2', border: '#FECDD3', accent: '#E11D48', tag: '#9F1239' },
-                    { bg: '#F0F9FF', border: '#BAE6FD', accent: '#0284C7', tag: '#075985' }
-                ];
+                const cleanImg = safeUrl(activeFact.imageUrl);
+                const hasImage = Boolean(cleanImg);
 
-                facts.forEach((fact, i) => {
-                    const c = colors[i % colors.length];
-                    const card = document.createElement('div');
-                    card.className = 'dyk-card';
-                    card.style.setProperty('--card-bg', c.bg);
-                    card.style.setProperty('--card-border', c.border);
-                    card.style.setProperty('--card-accent', c.accent);
+                const card = document.createElement('article');
+                card.className = `dyk-card dyk-featured${hasImage ? ' has-image' : ''}`;
 
-                    const cleanImg = safeUrl(fact.imageUrl);
-                    const img = cleanImg
-                        ? `<div class="dyk-card-img"><img src="${escapeHtml(cleanImg)}" alt="${escapeHtml(fact.title || 'Math fact')}" loading="lazy"></div>`
-                        : '';
+                const imgHtml = hasImage
+                    ? `<div class="dyk-card-media">
+                           <img src="${escapeHtml(cleanImg)}" alt="${escapeHtml(activeFact.title || 'Mathematical Wonder')}" loading="lazy">
+                       </div>`
+                    : '';
 
-                    const symbols = ['∑', 'π', '∞', '√', '∫', 'Δ', 'θ', 'φ', 'λ', 'Ω'];
-                    const sym = symbols[i % symbols.length];
+                const titleHtml = activeFact.title
+                    ? `<h3 class="dyk-card-title">${escapeHtml(activeFact.title)}</h3>`
+                    : '';
 
-                    const title = fact.title
-                        ? `<h3 class="dyk-card-title">${escapeHtml(fact.title)}</h3>`
-                        : '';
-
-                    card.innerHTML = `
-                        <div class="dyk-card-symbol" style="color:${c.accent}">${sym}</div>
-                        ${img}
-                        ${title}
-                        <p class="dyk-card-body">${escapeHtml(fact.body)}</p>
-                        <div class="dyk-card-footer">
-                            <span class="dyk-card-tag" style="background:${c.bg}; color:${c.tag}; border:1px solid ${c.border}">✨ Math Fact</span>
+                card.innerHTML = `
+                    <div class="dyk-watermark" aria-hidden="true">∑</div>
+                    <div class="dyk-card-content">
+                        <div class="dyk-card-meta-top">
+                            <span class="dyk-card-tag">✨ Wonder of the Day</span>
+                            <span class="dyk-expiry-pill" id="dykExpiryPill">
+                                <span class="dyk-live-dot" aria-hidden="true"></span>
+                                <span id="dykExpiryText">${formatRemaining(expiresMs - nowMs)}</span>
+                            </span>
                         </div>
-                    `;
+                        ${titleHtml}
+                        <p class="dyk-card-body">${escapeHtml(activeFact.body)}</p>
+                        <div class="dyk-card-footer">
+                            <span class="dyk-author">Curated by <strong>${escapeHtml(activeFact.postedBy || 'Imagination Faculty')}</strong></span>
+                            <span class="dyk-rule-note">Visible for 24 hours only</span>
+                        </div>
+                    </div>
+                    ${imgHtml}
+                `;
 
-                    card.style.animationDelay = `${i * 0.08}s`;
-                    grid.appendChild(card);
+                // Cross-fade smoothly from skeleton to card
+                empty.style.display = 'none';
+                container.style.display = '';
+                container.innerHTML = '';
+                container.appendChild(card);
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => card.classList.add('is-entered'));
                 });
+
+                // Live 24-hour expiry countdown & auto-hide when expired
+                const expiryTextEl = document.getElementById('dykExpiryText');
+                const tickExpiry = () => {
+                    const remaining = expiresMs - (Date.now() + clockOffsetMs);
+                    if (remaining <= 0) {
+                        card.classList.remove('is-entered');
+                        setTimeout(showEmptyState, 420);
+                        return;
+                    }
+                    if (expiryTextEl) expiryTextEl.textContent = formatRemaining(remaining);
+                };
+                expiryTimer = setInterval(tickExpiry, 30000);
 
             } catch (err) {
                 console.error('Facts load error:', err);
-                grid.innerHTML = '';
-                grid.style.display = 'none';
-                empty.style.display = '';
+                showEmptyState();
             }
         })();
     </script>

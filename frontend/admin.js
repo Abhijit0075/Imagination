@@ -364,6 +364,7 @@ authReady.then(async (currentUser) => {
                 const data = await res.json();
                 adminChapters = data.chapters || [];
 
+                const imgPracticeChapter = document.getElementById("imgPracticeChapter");
                 adminChapters.forEach(ch => {
                     const opt1 = document.createElement("option");
                     opt1.value = ch.id;
@@ -374,6 +375,13 @@ authReady.then(async (currentUser) => {
                     opt2.value = ch.id;
                     opt2.textContent = ch.name;
                     filterQuestionChap.appendChild(opt2);
+
+                    if (imgPracticeChapter) {
+                        const opt3 = document.createElement("option");
+                        opt3.value = ch.id;
+                        opt3.textContent = `${ch.name} (${ch.questionCount} Qs)`;
+                        imgPracticeChapter.appendChild(opt3);
+                    }
                 });
             }
         } catch (e) {
@@ -673,10 +681,11 @@ authReady.then(async (currentUser) => {
         list.innerHTML = '<div class="loading-state">Loading facts from database…</div>';
 
         try {
-            const res = await authFetch('/api/facts');
+            const res = await authFetch('/api/admin/facts');
             if (!res.ok) throw new Error('Failed to load facts');
             const data = await res.json();
             const facts = data.facts || [];
+            const nowMs = data.serverNow ? new Date(data.serverNow).getTime() : Date.now();
 
             if (facts.length === 0) {
                 list.innerHTML = '<div class="empty-state">No facts posted yet. Add a mathematical wonder above!</div>';
@@ -685,17 +694,30 @@ authReady.then(async (currentUser) => {
 
             list.innerHTML = facts.map(f => {
                 const imgUrl = safeUrl(f.imageUrl);
+                const expiresMs = f.expiresAt ? new Date(f.expiresAt).getTime() : 0;
+                const remMin = Math.max(0, Math.ceil((expiresMs - nowMs) / 60000));
+                const remLabel = `${Math.floor(remMin / 60)}h ${remMin % 60}m left`;
+                let statusBadge = '<span class="tm-badge" style="background:#F1F5F9;color:#64748B;">Expired (&gt;24h)</span>';
+                if (f.isLiveOnHomepage) {
+                    statusBadge = `<span class="tm-badge tm-badge-published">● Live on Homepage (${remLabel})</span>`;
+                } else if (f.isActive) {
+                    statusBadge = `<span class="tm-badge tm-badge-draft">Queued / Replaced (${remLabel})</span>`;
+                }
+
                 return `
-                <div class="ann-card" style="border-left:4px solid #7C3AED;">
+                <div class="ann-card" style="border-left:4px solid ${f.isLiveOnHomepage ? '#16A34A' : f.isActive ? '#7C3AED' : '#CBD5E1'};">
                     <div class="ann-header">
-                        <h4 style="color:#172033;">${escapeHtml(f.title || 'Mathematical Fact')}</h4>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <h4 style="color:#172033; margin:0;">${escapeHtml(f.title || 'Mathematical Fact')}</h4>
+                            ${statusBadge}
+                        </div>
                         <button type="button" class="delete-ann delete-fact-btn" data-id="${escapeHtml(f.id)}" title="Delete fact">✕ Delete</button>
                     </div>
                     <p class="ann-body">${escapeHtml(f.body)}</p>
                     ${imgUrl ? `<div style="margin:8px 0;"><img src="${escapeHtml(imgUrl)}" alt="Fact image" style="max-width:240px; max-height:150px; object-fit:cover; border-radius:10px; border:1px solid #E5E7EB;"></div>` : ''}
                     <div class="ann-meta">
                         <span>Posted by ${escapeHtml(f.postedBy || 'Admin')}</span>
-                        <span>${f.createdAt ? new Date(f.createdAt).toLocaleDateString('en-IN') : ''}</span>
+                        <span>${f.createdAt ? new Date(f.createdAt).toLocaleString('en-IN') : ''}</span>
                     </div>
                 </div>`;
             }).join('');
@@ -1080,6 +1102,8 @@ authReady.then(async (currentUser) => {
 
         const list = (secs[currentBuilderSection] || []).slice().sort((a, b) => a.number - b.number);
         document.getElementById('builderListHeading').textContent = `${SEC_LABEL[currentBuilderSection]} Questions (${list.length}/25)`;
+        const imgTestSecLabel = document.getElementById('imgTestSecLabel');
+        if (imgTestSecLabel) imgTestSecLabel.textContent = SEC_LABEL[currentBuilderSection];
 
         // Suggest next empty question number
         const usedNums = new Set(list.map(q => q.number));
@@ -1088,6 +1112,8 @@ authReady.then(async (currentUser) => {
         if (nextFree <= 25) {
             tqNumber.value = String(nextFree);
             renderTqAnswerFields(nextFree);
+            const imgStart = document.getElementById('imgTestStartNum');
+            if (imgStart) imgStart.value = String(nextFree);
         }
 
         const listEl = document.getElementById('builderQuestionsList');
@@ -1457,6 +1483,349 @@ authReady.then(async (currentUser) => {
     }
 
     loadAdminTests();
+
+    /* ===============================================================
+       IMAGE-TO-QUESTIONS AI SCANNER (SHARED FOR PRACTICE & TESTS)
+    =============================================================== */
+    function readAndCompressImage(file) {
+        return new Promise((resolve, reject) => {
+            if (!file || !file.type.startsWith('image/')) {
+                reject(new Error('Please select a valid image file (JPEG, PNG, WebP, GIF).'));
+                return;
+            }
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Could not read image file.'));
+            reader.onload = () => {
+                const dataUrl = reader.result;
+                // Keep small images (< 1.5MB) untouched; resize/compress larger ones to fit serverless payload limits
+                if (file.size <= 1.5 * 1024 * 1024) {
+                    resolve({ dataUrl, mimeType: file.type });
+                    return;
+                }
+                const img = new Image();
+                img.onerror = () => resolve({ dataUrl, mimeType: file.type });
+                img.onload = () => {
+                    const maxW = 1800;
+                    const scale = img.width > maxW ? maxW / img.width : 1;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.round(img.width * scale);
+                    canvas.height = Math.round(img.height * scale);
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.88), mimeType: 'image/jpeg' });
+                };
+                img.src = dataUrl;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function setupImageQuestionImporter(cfg) {
+        const fileInput = document.getElementById(cfg.inputId);
+        const dropZone = document.getElementById(cfg.dropZoneId);
+        const previewImg = document.getElementById(cfg.previewId);
+        const extractBtn = document.getElementById(cfg.extractBtnId);
+        const clearBtn = document.getElementById(cfg.clearBtnId);
+        const statusEl = document.getElementById(cfg.statusId);
+        const reviewWrap = document.getElementById(cfg.reviewWrapId);
+        const reviewList = document.getElementById(cfg.reviewListId);
+        const commitBtn = document.getElementById(cfg.commitBtnId);
+
+        if (!fileInput || !dropZone || !extractBtn) return;
+
+        let selectedImage = null; // { dataUrl, mimeType }
+        let extractedQuestions = [];
+
+        async function handleFile(file) {
+            try {
+                statusEl.style.color = '#2563EB';
+                statusEl.textContent = 'Preparing image…';
+                selectedImage = await readAndCompressImage(file);
+                previewImg.src = selectedImage.dataUrl;
+                previewImg.style.display = 'block';
+                extractBtn.disabled = false;
+                clearBtn.style.display = 'inline-block';
+                statusEl.style.color = '#16A34A';
+                statusEl.textContent = `Ready (${file.name || 'pasted image'}). Click "Analyze Image" to extract questions.`;
+            } catch (err) {
+                statusEl.style.color = '#DC2626';
+                statusEl.textContent = err.message;
+            }
+        }
+
+        function resetAll() {
+            selectedImage = null;
+            extractedQuestions = [];
+            fileInput.value = '';
+            previewImg.style.display = 'none';
+            previewImg.src = '';
+            extractBtn.disabled = true;
+            clearBtn.style.display = 'none';
+            reviewWrap.style.display = 'none';
+            reviewList.innerHTML = '';
+            statusEl.textContent = '';
+        }
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+        });
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+        });
+        dropZone.addEventListener('paste', (e) => {
+            const items = e.clipboardData && e.clipboardData.items;
+            if (!items) return;
+            for (const item of items) {
+                if (item.type.startsWith('image/')) {
+                    const f = item.getAsFile();
+                    if (f) handleFile(f);
+                    break;
+                }
+            }
+        });
+
+        clearBtn.addEventListener('click', resetAll);
+
+        function renderExtractedReview() {
+            if (extractedQuestions.length === 0) {
+                reviewWrap.style.display = 'none';
+                return;
+            }
+            reviewWrap.style.display = 'block';
+            reviewList.innerHTML = extractedQuestions.map((q, idx) => {
+                const confBadge = q.answerConfidence === 'from_image'
+                    ? '<span class="ocr-conf-badge ocr-conf-img">Answer found in image</span>'
+                    : '<span class="ocr-conf-badge ocr-conf-ai">AI-suggested answer (please verify)</span>';
+                const ansVal = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(',') : String(q.correctAnswer ?? '');
+                const optsHtml = q.type === 'numerical' ? '' : `
+                    <div class="tm-grid-2" style="margin:8px 0;">
+                        ${['A', 'B', 'C', 'D'].map((optId, oIdx) => {
+                            const txt = (q.options && q.options[oIdx]) ? q.options[oIdx].text : '';
+                            return `<div>
+                                <label class="tm-label">Option ${optId}</label>
+                                <input type="text" class="tm-input ocr-opt-in" data-idx="${idx}" data-oidx="${oIdx}" value="${escapeHtml(txt)}">
+                            </div>`;
+                        }).join('')}
+                    </div>`;
+
+                return `
+                <div class="ocr-item-card">
+                    <div class="ocr-item-head">
+                        <label style="display:flex; align-items:center; gap:8px; font-weight:800; font-size:13.5px; cursor:pointer;">
+                            <input type="checkbox" class="ocr-include-chk" data-idx="${idx}" ${q._include !== false ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--blue);">
+                            <span>Question #${idx + 1} (${q.type.toUpperCase()})</span>
+                        </label>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            ${confBadge}
+                            ${cfg.targetMode === 'test' ? `
+                                <label style="font-size:12px;font-weight:700;">Slot Q#:
+                                    <input type="number" min="1" max="25" class="ocr-num-in" data-idx="${idx}" value="${q.number}" style="width:58px;padding:4px 6px;border:1px solid #CBD5E1;border-radius:6px;font-weight:700;">
+                                </label>` : ''}
+                        </div>
+                    </div>
+                    <label class="tm-label">Question Text</label>
+                    <textarea rows="2" class="tm-input ocr-qtext-in" data-idx="${idx}">${escapeHtml(q.questionText)}</textarea>
+                    ${optsHtml}
+                    <div class="tm-grid-2" style="margin-top:8px;">
+                        <div>
+                            <label class="tm-label">Correct Answer ${q.type === 'multiple' ? '(e.g. A,C)' : q.type === 'single' ? '(A/B/C/D)' : '(Number)'}</label>
+                            <input type="text" class="tm-input ocr-ans-in" data-idx="${idx}" value="${escapeHtml(ansVal)}">
+                        </div>
+                        <div>
+                            <label class="tm-label">Explanation</label>
+                            <input type="text" class="tm-input ocr-expl-in" data-idx="${idx}" value="${escapeHtml(q.explanation || '')}">
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+
+            // Bind inline edits directly back to extractedQuestions
+            reviewList.querySelectorAll('.ocr-include-chk').forEach(el => {
+                el.addEventListener('change', () => { extractedQuestions[el.dataset.idx]._include = el.checked; });
+            });
+            reviewList.querySelectorAll('.ocr-num-in').forEach(el => {
+                el.addEventListener('input', () => { extractedQuestions[el.dataset.idx].number = Number(el.value) || 1; });
+            });
+            reviewList.querySelectorAll('.ocr-qtext-in').forEach(el => {
+                el.addEventListener('input', () => { extractedQuestions[el.dataset.idx].questionText = el.value; });
+            });
+            reviewList.querySelectorAll('.ocr-opt-in').forEach(el => {
+                el.addEventListener('input', () => {
+                    const q = extractedQuestions[el.dataset.idx];
+                    if (q.options && q.options[el.dataset.oidx]) q.options[el.dataset.oidx].text = el.value;
+                });
+            });
+            reviewList.querySelectorAll('.ocr-ans-in').forEach(el => {
+                el.addEventListener('input', () => {
+                    const q = extractedQuestions[el.dataset.idx];
+                    q.correctAnswer = q.type === 'multiple'
+                        ? el.value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
+                        : el.value.trim();
+                });
+            });
+            reviewList.querySelectorAll('.ocr-expl-in').forEach(el => {
+                el.addEventListener('input', () => { extractedQuestions[el.dataset.idx].explanation = el.value; });
+            });
+        }
+
+        extractBtn.addEventListener('click', async () => {
+            if (!selectedImage) return;
+            const meta = cfg.getMeta ? cfg.getMeta() : {};
+            if (meta.error) {
+                statusEl.style.color = '#DC2626';
+                statusEl.textContent = meta.error;
+                return;
+            }
+
+            extractBtn.disabled = true;
+            extractBtn.textContent = 'Analyzing image…';
+            statusEl.style.color = '#2563EB';
+            statusEl.textContent = 'Reading questions & mathematical expressions from image…';
+
+            try {
+                const res = await authFetch('/api/admin/extract-questions-from-image', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        imageBase64: selectedImage.dataUrl,
+                        mimeType: selectedImage.mimeType,
+                        targetMode: cfg.targetMode,
+                        sectionHint: meta.sectionHint || '',
+                        startingNumber: meta.startingNumber || 1
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Extraction failed');
+
+                extractedQuestions = (data.questions || []).map(q => ({ ...q, _include: true }));
+                statusEl.style.color = '#16A34A';
+                statusEl.textContent = `✓ ${data.message} Review below and click Upload.`;
+                renderExtractedReview();
+            } catch (err) {
+                statusEl.style.color = '#DC2626';
+                statusEl.textContent = err.message || 'Failed to analyze image.';
+            } finally {
+                extractBtn.disabled = false;
+                extractBtn.textContent = cfg.extractLabel;
+            }
+        });
+
+        commitBtn.addEventListener('click', async () => {
+            const selected = extractedQuestions.filter(q => q._include !== false);
+            if (selected.length === 0) {
+                alert('Please keep at least 1 question checked to upload.');
+                return;
+            }
+            commitBtn.disabled = true;
+            commitBtn.textContent = 'Uploading…';
+            try {
+                await cfg.onCommit(selected, statusEl);
+                resetAll();
+            } catch (err) {
+                statusEl.style.color = '#DC2626';
+                statusEl.textContent = err.message || 'Upload failed.';
+            } finally {
+                commitBtn.disabled = false;
+                commitBtn.textContent = cfg.commitLabel;
+            }
+        });
+    }
+
+    // 1) Practice Section Image Importer
+    setupImageQuestionImporter({
+        inputId: 'imgPracticeInput',
+        dropZoneId: 'imgPracticeDropZone',
+        previewId: 'imgPracticePreview',
+        extractBtnId: 'btnExtractPracticeImg',
+        clearBtnId: 'btnClearPracticeImg',
+        statusId: 'imgPracticeStatus',
+        reviewWrapId: 'imgPracticeReviewWrap',
+        reviewListId: 'imgPracticeReviewList',
+        commitBtnId: 'btnCommitPracticeImg',
+        extractLabel: '🤖 Analyze Image & Extract Questions',
+        commitLabel: '⬆️ Upload Selected to Chapter',
+        targetMode: 'practice',
+        getMeta: () => {
+            const ch = document.getElementById('imgPracticeChapter').value;
+            if (!ch) return { error: 'Please select a target JEE Chapter first.' };
+            return { sectionHint: ch };
+        },
+        onCommit: async (selected, statusEl) => {
+            const chapterId = document.getElementById('imgPracticeChapter').value;
+            if (!chapterId) throw new Error('Please select a target JEE Chapter.');
+            for (const q of selected) {
+                const res = await authFetch('/api/admin/questions', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        chapterId,
+                        type: q.type,
+                        questionText: q.questionText,
+                        options: q.options || [],
+                        correctAnswer: q.correctAnswer,
+                        explanation: q.explanation || '',
+                        difficulty: q.difficulty || 'JEE Main'
+                    })
+                });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error || 'Failed to save one of the questions.');
+            }
+            await loadAdminQuestions(filterQuestionChap.value);
+            statusEl.style.color = '#16A34A';
+            statusEl.textContent = `✓ Uploaded ${selected.length} question(s) to Practice bank!`;
+        }
+    });
+
+    // 2) Mock Test Section Image Importer
+    setupImageQuestionImporter({
+        inputId: 'imgTestInput',
+        dropZoneId: 'imgTestDropZone',
+        previewId: 'imgTestPreview',
+        extractBtnId: 'btnExtractTestImg',
+        clearBtnId: 'btnClearTestImg',
+        statusId: 'imgTestStatus',
+        reviewWrapId: 'imgTestReviewWrap',
+        reviewListId: 'imgTestReviewList',
+        commitBtnId: 'btnCommitTestImg',
+        extractLabel: '🤖 Analyze Image & Extract',
+        commitLabel: '⬆️ Upload Selected to Section',
+        targetMode: 'test',
+        getMeta: () => {
+            if (!currentBuilderTest) return { error: 'Open a test in Question Builder first.' };
+            return {
+                sectionHint: SEC_LABEL[currentBuilderSection],
+                startingNumber: Number(document.getElementById('imgTestStartNum').value) || 1
+            };
+        },
+        onCommit: async (selected, statusEl) => {
+            if (!currentBuilderTest) throw new Error('No test open in builder.');
+            for (const q of selected) {
+                const res = await authFetch(
+                    `/api/admin/tests/${encodeURIComponent(currentBuilderTest.id)}/sections/${currentBuilderSection}/questions`,
+                    {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            number: q.number,
+                            questionText: q.questionText,
+                            options: q.options || [],
+                            correctAnswer: q.correctAnswer,
+                            explanation: q.explanation || ''
+                        })
+                    }
+                );
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error || `Failed to save Q${q.number}`);
+            }
+            await openTestBuilder(currentBuilderTest.id);
+            await loadAdminTests();
+            statusEl.style.color = '#16A34A';
+            statusEl.textContent = `✓ Uploaded ${selected.length} question(s) to ${SEC_LABEL[currentBuilderSection]}!`;
+        }
+    });
 });
 
 function escapeHtml(text) {

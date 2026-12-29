@@ -518,29 +518,51 @@ class Database {
     }
 
     // ========================================================
-    // "Do You Know?" Facts Operations
+    // "Do You Know?" Facts Operations (24-hour Featured Wonder)
     // ========================================================
 
-    async getAllFacts() {
+    async getAllFacts(activeOnly = false) {
+        let list = [];
         if (this.useMongo) {
             const db = await this.getMongo();
             const docs = await db.collection('facts').find({}).sort({ createdAt: -1 }).toArray();
-            return docs.map(({ _id, ...safe }) => safe);
+            list = docs.map(({ _id, ...safe }) => safe);
+        } else {
+            if (!this.localData.facts) this.localData.facts = [];
+            list = [...this.localData.facts].sort(
+                (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+            );
         }
-        if (!this.localData.facts) this.localData.facts = [];
-        return [...this.localData.facts].sort(
-            (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-        );
+
+        const nowMs = Date.now();
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const enriched = list.map(f => {
+            const createdMs = new Date(f.createdAt).getTime();
+            const expiresIso = f.expiresAt || (!isNaN(createdMs) ? new Date(createdMs + DAY_MS).toISOString() : null);
+            const expiresMs = expiresIso ? new Date(expiresIso).getTime() : 0;
+            const isActive = expiresMs > nowMs;
+            return { ...f, expiresAt: expiresIso, isActive };
+        });
+
+        if (activeOnly) {
+            return enriched.filter(f => f.isActive);
+        }
+        return enriched;
     }
 
     async createFact({ title, body, imageUrl, postedBy }) {
+        const nowMs = Date.now();
+        const createdAt = new Date(nowMs).toISOString();
+        const expiresAt = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
+
         const newFact = {
             id: crypto.randomUUID(),
             title: title ? title.trim() : '',
             body: body.trim(),
             imageUrl: imageUrl ? imageUrl.trim() : null,
             postedBy: postedBy || 'Teacher / Admin',
-            createdAt: new Date().toISOString()
+            createdAt,
+            expiresAt
         };
 
         if (this.useMongo) {

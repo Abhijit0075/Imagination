@@ -147,7 +147,7 @@
                 <button type="button" class="btn-palette-toggle" id="btnPaletteToggle" aria-label="Open question palette">
                     ☰ <span id="paletteToggleCount">0/75</span>
                 </button>
-                <button type="button" class="btn btn-success btn-sm" id="btnOpenSubmitModal">Submit</button>
+                <button type="button" class="btn btn-finish-top btn-sm" id="btnOpenSubmitModal">Finish</button>
             </div>
         </header>
 
@@ -164,6 +164,14 @@
             </button>
         </div>
 
+        <!-- Overall Progress Bar -->
+        <div class="exam-progress-strip">
+            <div class="exam-progress-track">
+                <div class="exam-progress-fill" id="examProgressFill" style="width:0%;"></div>
+            </div>
+            <span class="exam-progress-text" id="examProgressText">0 of 75 answered (0%)</span>
+        </div>
+
         <!-- Exam Body Grid -->
         <div class="exam-body">
             <!-- Left: Question Display Area -->
@@ -173,7 +181,13 @@
                         <span class="q-num-badge" id="qNumBadge">Q1</span>
                         <span class="q-sec-badge" id="qSecBadge">Section A • Single Choice</span>
                     </div>
-                    <span class="q-marks-badge" id="qMarksBadge">+4 / -1</span>
+                    <div class="q-top-right">
+                        <div class="font-controls" aria-label="Adjust text size">
+                            <button type="button" class="font-btn" id="btnFontDec" title="Decrease font size">A-</button>
+                            <button type="button" class="font-btn" id="btnFontInc" title="Increase font size">A+</button>
+                        </div>
+                        <span class="q-marks-badge" id="qMarksBadge">+4 / -1</span>
+                    </div>
                 </div>
 
                 <div class="q-scroll-area" id="questionScrollArea">
@@ -201,6 +215,12 @@
 
                 <div class="palette-stats" id="paletteStats"></div>
 
+                <div class="palette-filter-bar" id="paletteFilterBar">
+                    <button type="button" class="pf-btn active" data-pf="all">All</button>
+                    <button type="button" class="pf-btn" data-pf="left">Unanswered</button>
+                    <button type="button" class="pf-btn" data-pf="marked">Marked</button>
+                </div>
+
                 <div class="palette-grid-wrap">
                     <div class="palette-subhead">Section A — Single Choice MCQ (Q1–Q20)</div>
                     <div class="palette-grid" id="paletteGridMcq"></div>
@@ -209,27 +229,63 @@
                 </div>
 
                 <div class="palette-footer">
-                    <button type="button" class="btn btn-success btn-block" id="btnPaletteSubmit">Submit Test</button>
+                    <button type="button" class="btn btn-success btn-block" id="btnPaletteSubmit">Finish &amp; Review Submit</button>
                 </div>
             </aside>
         </div>
+
+        <!-- Non-intrusive live toast -->
+        <div class="exam-toast" id="examToast" aria-live="polite"></div>
     </div>
 
-    <!-- ===== SUBMIT CONFIRMATION MODAL ===== -->
+    <!-- ===== DOUBLE-CHECK SUBMIT CONFIRMATION MODAL ===== -->
     <div class="modal-backdrop" id="submitModal" style="display:none;">
         <div class="modal-card modal-sm">
             <div class="modal-header">
-                <h2>Submit Test?</h2>
+                <div>
+                    <span class="eyebrow" id="submitStepEyebrow">STEP 1 OF 2 • REVIEW</span>
+                    <h2 id="submitModalTitle">Review Before Submitting</h2>
+                </div>
                 <button type="button" class="modal-close" id="btnCloseSubmit">×</button>
             </div>
-            <div class="modal-body">
-                <p style="color:#475569; font-size:14px; margin-bottom:14px;">Please review your attempt summary before final submission. You cannot re-enter after submitting.</p>
+
+            <!-- Step 1: Attempt Summary & Quick Jump -->
+            <div class="modal-body" id="submitStep1Body">
+                <p style="color:#475569; font-size:13.5px; margin-bottom:12px;">Check your section-wise progress carefully. If you aren't ready, click <strong>Back to Exam</strong> or jump to any leftover question.</p>
                 <div id="submitSummaryTable"></div>
-                <p class="submit-lock-note">🔒 Your result &amp; solutions will be available 72 hours after the test window closes.</p>
+                <div id="submitWarningBox" class="submit-warning-box" style="display:none;"></div>
+                <div id="submitQuickJump" class="submit-quick-jump" style="display:none;"></div>
+                <p class="submit-lock-note">🔒 Your result &amp; solutions will unlock 72 hours after the test window closes.</p>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline" id="btnCancelSubmit">Resume Test</button>
-                <button type="button" class="btn btn-success" id="btnFinalSubmit">Confirm Final Submit</button>
+
+            <!-- Step 2: Explicit Double-Check Verification -->
+            <div class="modal-body" id="submitStep2Body" style="display:none;">
+                <div class="double-check-banner">
+                    <strong>⚠️ Final Double-Check</strong>
+                    <p>Once submitted, your test is locked permanently and you cannot change any answer.</p>
+                </div>
+                <div id="submitStep2Stats" class="step2-stats-pill"></div>
+
+                <label class="instr-agree" style="margin-top:14px;">
+                    <input type="checkbox" id="submitDoubleChk">
+                    <span>I have double-checked my answers and want to submit this test permanently.</span>
+                </label>
+
+                <div style="margin-top:14px;">
+                    <label for="submitConfirmText" style="display:block; font-size:13px; font-weight:700; color:#334155; margin-bottom:6px;">
+                        Type <code>SUBMIT</code> below to confirm:
+                    </label>
+                    <input type="text" id="submitConfirmText" class="submit-type-input" placeholder="Type SUBMIT" autocomplete="off" autocapitalize="characters">
+                </div>
+            </div>
+
+            <div class="modal-footer" id="submitStep1Footer">
+                <button type="button" class="btn btn-outline" id="btnCancelSubmit">← Back to Exam</button>
+                <button type="button" class="btn btn-primary" id="btnGoStep2">Proceed to Final Check →</button>
+            </div>
+            <div class="modal-footer" id="submitStep2Footer" style="display:none;">
+                <button type="button" class="btn btn-outline" id="btnBackStep1">← Review Again</button>
+                <button type="button" class="btn btn-success" id="btnFinalSubmit" disabled>Submit Test Permanently</button>
             </div>
         </div>
     </div>

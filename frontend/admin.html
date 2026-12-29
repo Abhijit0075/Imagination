@@ -173,6 +173,47 @@
         <!-- ================ QUESTION BANK TAB ================ -->
         <section class="tab-content" id="tab-questions">
 
+            <!-- AI Image-to-Questions Importer (Practice) -->
+            <div class="announcement-form-card img-ocr-card" style="margin-bottom:24px; border:2px dashed #93C5FD; background:#F8FBFF;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
+                    <h2>📷 Upload Questions from Image (AI Scanner)</h2>
+                    <span class="tm-badge tm-badge-live">JPEG • JPG • PNG • WebP</span>
+                </div>
+                <p class="form-subtitle">Upload a photo or screenshot containing <strong>1 question or a bunch of questions</strong>. AI reads the math, options, and answers into quiz format for you to review &amp; upload in one click.</p>
+
+                <div class="tm-grid-2" style="margin-bottom:12px;">
+                    <div>
+                        <label for="imgPracticeChapter" class="tm-label">Target JEE Chapter *</label>
+                        <select id="imgPracticeChapter" class="tm-input">
+                            <option value="">-- Choose Chapter --</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="imgPracticeInput" class="tm-label">Select Question Image(s) *</label>
+                        <input type="file" id="imgPracticeInput" accept="image/jpeg,image/jpg,image/png,image/webp,image/gif" class="tm-input" style="padding:8px;">
+                    </div>
+                </div>
+
+                <div id="imgPracticeDropZone" class="img-dropzone" tabindex="0">
+                    <span>📎 Drag &amp; drop an image here, click file picker above, or press <strong>Ctrl+V</strong> to paste a screenshot</span>
+                    <img id="imgPracticePreview" class="img-preview-thumb" style="display:none;" alt="Preview">
+                </div>
+
+                <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; align-items:center;">
+                    <button type="button" id="btnExtractPracticeImg" class="tm-btn tm-btn-blue" disabled>🤖 Analyze Image &amp; Extract Questions</button>
+                    <button type="button" id="btnClearPracticeImg" class="tm-btn tm-btn-outline" style="display:none;">Clear</button>
+                    <span id="imgPracticeStatus" style="font-size:13px; font-weight:600;"></span>
+                </div>
+
+                <div id="imgPracticeReviewWrap" style="display:none; margin-top:18px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                        <strong id="imgPracticeReviewTitle" style="color:#1E40AF;">Extracted Questions Ready for Review</strong>
+                        <button type="button" id="btnCommitPracticeImg" class="tm-btn tm-btn-green">⬆️ Upload Selected to Chapter</button>
+                    </div>
+                    <div id="imgPracticeReviewList"></div>
+                </div>
+            </div>
+
             <!-- Add Question Form Card -->
             <div class="announcement-form-card">
                 <h2>➕ Add Question to Any JEE Chapter</h2>
@@ -341,6 +382,40 @@
                     <button type="button" class="tm-sec-tab" data-sec="chemistry">Chemistry (<span id="bCount-chemistry">0</span>/25)</button>
                     <button type="button" class="tm-sec-tab" data-sec="maths">Mathematics (<span id="bCount-maths">0</span>/25)</button>
                 </div>
+
+                <!-- AI Image-to-Questions Importer (Mock Test Section) -->
+                <details class="tm-bulk-box" style="margin-bottom:16px; background:#EFF6FF; border-color:#BFDBFE;">
+                    <summary style="color:#1D4ED8;">📷 Upload Questions from Image (JPEG / PNG / Screenshot) into Active Section</summary>
+                    <div style="margin-top:12px;">
+                        <p style="font-size:12.5px; color:#475569; margin-bottom:10px;">Upload an image with 1 or multiple questions. They will be auto-mapped sequentially into <strong id="imgTestSecLabel">Physics</strong> (Q1–20 MCQ, Q21–25 Numerical).</p>
+                        <div class="tm-grid-2" style="margin-bottom:10px;">
+                            <div>
+                                <label for="imgTestStartNum" class="tm-label">Starting Question # (1–25)</label>
+                                <input type="number" id="imgTestStartNum" min="1" max="25" value="1" class="tm-input">
+                            </div>
+                            <div>
+                                <label for="imgTestInput" class="tm-label">Choose Image (JPEG, PNG, WebP)</label>
+                                <input type="file" id="imgTestInput" accept="image/jpeg,image/jpg,image/png,image/webp,image/gif" class="tm-input" style="padding:8px;">
+                            </div>
+                        </div>
+                        <div id="imgTestDropZone" class="img-dropzone" tabindex="0">
+                            <span>📎 Drag &amp; drop an image here or press <strong>Ctrl+V</strong> to paste screenshot</span>
+                            <img id="imgTestPreview" class="img-preview-thumb" style="display:none;" alt="Preview">
+                        </div>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center;">
+                            <button type="button" id="btnExtractTestImg" class="tm-btn tm-btn-blue" disabled>🤖 Analyze Image &amp; Extract</button>
+                            <button type="button" id="btnClearTestImg" class="tm-btn tm-btn-outline" style="display:none;">Clear</button>
+                            <span id="imgTestStatus" style="font-size:12.5px; font-weight:600;"></span>
+                        </div>
+                        <div id="imgTestReviewWrap" style="display:none; margin-top:14px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                                <strong id="imgTestReviewTitle" style="color:#1E40AF;">Extracted Questions Ready for Review</strong>
+                                <button type="button" id="btnCommitTestImg" class="tm-btn tm-btn-green">⬆️ Upload Selected to Section</button>
+                            </div>
+                            <div id="imgTestReviewList"></div>
+                        </div>
+                    </div>
+                </details>
 
                 <!-- Add/Update Single Question Form -->
                 <form id="testQuestionForm" style="display:flex; flex-direction:column; gap:12px; background:#F8FAFC; padding:16px; border-radius:12px; border:1px solid var(--border); margin-bottom:18px;">
